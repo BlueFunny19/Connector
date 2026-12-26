@@ -41,29 +41,29 @@ repositories {
         name = "Mojang"
         url = uri("https://libraries.minecraft.net")
     }
-    mavenLocal()
 }
 
 dependencies {
-    implementation(platform("org.apache.logging.log4j:log4j-bom:2.24.3"))
-    implementation("org.apache.logging.log4j:log4j-core")
-    implementation("org.apache.logging.log4j:log4j-slf4j2-impl")
-    implementation(libs.adapterCore)
-    implementation(libs.forgeAutoRenamingTool) {
+    implementation(platform(libs.log4j.bom))
+    implementation(libs.log4j.core)
+    implementation(libs.log4j.slf4j)
+    implementation(libs.adapter.core)
+    implementation(libs.forge.auto.renaming.tool) {
         isTransitive = false
     }
-    implementation(libs.forgifiedFabricLoader)
-    implementation(libs.classTweaker)
+    implementation(libs.forgified.fabric.loader)
+    implementation(libs.classtweaker)
 
-    compileOnly("org.jetbrains:annotations:13.0")
-    implementation("com.mojang:logging:1.2.7")
-    implementation("cpw.mods:modlauncher:11.0.4")
-    implementation("cpw.mods:securejarhandler:3.0.8")
-    implementation("net.fabricmc:sponge-mixin:0.15.2+mixin.0.8.7")
+    compileOnly(libs.annotations)
+    implementation(libs.mojang.logging)
+    implementation(libs.modlauncher)
+    implementation(libs.securejarhandler)
+    implementation(libs.mixin)
 
     "runnerImplementation"(sourceSets.main.get().output)
-    shade("runnerImplementation"("info.picocli:picocli:4.7.7")!!)
-    "runnerAnnotationProcessor"("info.picocli:picocli-codegen:4.7.7")
+    "runnerImplementation"(libs.picocli.cli)
+    shade(libs.picocli.cli)
+    "runnerAnnotationProcessor"(libs.picocli.codegen)
 }
 
 tasks {

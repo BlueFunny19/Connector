@@ -1,35 +1,52 @@
 [versions]
 minecraft = "1.21.1"
-neoforge = "21.1.248"
-parchment = "2024.11.17"
-parchmentMc = "1.21.1"
+neoforge = "21.1.268"
+parchment-mappings = "2024.11.17"
+parchment-mc = "1.21.1"
 
-adapterCore = "2.0.43+1.21.1"
-adapterRuntime = "1.0.0+1.21.1"
-classTweaker = "0.3.0"
-forgeAutoRenamingTool = "1.0.14"
-forgifiedFabricApi = "0.116.7+2.2.1+1.21.1"
-forgifiedFabricLoader = "2.5.70+0.19.3+1.21.1"
+adapter-core = "2.0.43+1.21.1"
+adapter-runtime = "1.0.0+1.21.1"
+classtweaker = "0.3.0"
+forge-auto-renaming-tool = "1.0.14"
+forgified-fabric-api = "0.116.15+2.3.6+1.21.1"
+forgified-fabric-loader = "2.5.70+0.19.3+1.21.1"
 
-moddevgradle = "2.0.140"
+moddev = "2.0.140"
 shadow = "9.3.1"
-modPublishPlugin = "2.1.1"
+mod-publish = "2.1.1"
 gradleutils = "5.1.0"
-adapterUserdev = "1.2.1-SNAPSHOT"
-wikiToolkit = "0.4.1"
+wiki-toolkit = "0.4.1"
+
+log4j = "2.24.3"
+annotations = "24.0.1"
+mojang-logging = "1.2.7"
+modlauncher = "11.0.4"
+securejarhandler = "3.0.8"
+mixin = "0.15.2+mixin.0.8.7"
+picocli = "4.7.7"
 
 [libraries]
-adapterCore = { module = "org.sinytra.adapter:core", version.ref = "adapterCore" }
-adapterRuntime = { module = "org.sinytra.adapter:runtime", version.ref = "adapterRuntime" }
-classTweaker = { module = "net.fabricmc:class-tweaker", version.ref = "classTweaker" }
-forgeAutoRenamingTool = { module = "org.sinytra:ForgeAutoRenamingTool", version.ref = "forgeAutoRenamingTool" }
-forgifiedFabricApi = { module = "org.sinytra.forgified-fabric-api:forgified-fabric-api", version.ref = "forgifiedFabricApi" }
-forgifiedFabricLoader = { module = "org.sinytra:forgified-fabric-loader", version.ref = "forgifiedFabricLoader" }
+adapter-core = { module = "org.sinytra.adapter:core", version.ref = "adapter-core" }
+adapter-runtime = { module = "org.sinytra.adapter:runtime", version.ref = "adapter-runtime" }
+classtweaker = { module = "net.fabricmc:class-tweaker", version.ref = "classtweaker" }
+forge-auto-renaming-tool = { module = "org.sinytra:ForgeAutoRenamingTool", version.ref = "forge-auto-renaming-tool" }
+forgified-fabric-api = { module = "org.sinytra.forgified-fabric-api:forgified-fabric-api", version.ref = "forgified-fabric-api" }
+forgified-fabric-loader = { module = "org.sinytra:forgified-fabric-loader", version.ref = "forgified-fabric-loader" }
+
+log4j-bom = { module = "org.apache.logging.log4j:log4j-bom", version.ref = "log4j" }
+log4j-core = { module = "org.apache.logging.log4j:log4j-core" }
+log4j-slf4j = { module = "org.apache.logging.log4j:log4j-slf4j2-impl" }
+annotations = { module = "org.jetbrains:annotations", version.ref = "annotations" }
+mojang-logging = { module = "com.mojang:logging", version.ref = "mojang-logging" }
+modlauncher = { module = "cpw.mods:modlauncher", version.ref = "modlauncher" }
+securejarhandler = { module = "cpw.mods:securejarhandler", version.ref = "securejarhandler" }
+mixin = { module = "net.fabricmc:sponge-mixin", version.ref = "mixin" }
+picocli-cli = { module = "info.picocli:picocli", version.ref = "picocli" }
+picocli-codegen = { module = "info.picocli:picocli-codegen", version.ref = "picocli" }
 
 [plugins]
-moddevgradle = { id = "net.neoforged.moddev", version.ref = "moddevgradle" }
+moddev = { id = "net.neoforged.moddev", version.ref = "moddev" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
-modPublishPlugin = { id = "me.modmuss50.mod-publish-plugin", version.ref = "modPublishPlugin" }
+mod-publish = { id = "me.modmuss50.mod-publish-plugin", version.ref = "mod-publish" }
 gradleutils = { id = "net.neoforged.gradleutils", version.ref = "gradleutils" }
-adapterUserdev = { id = "org.sinytra.adapter.userdev", version.ref = "adapterUserdev" }
-wikiToolkit = { id = "org.moddedmc.wiki.toolkit", version.ref = "wikiToolkit" }
+wiki-toolkit = { id = "org.moddedmc.wiki.toolkit", version.ref = "wiki-toolkit" }

@@ -6,12 +6,11 @@ import net.neoforged.moddevgradle.internal.RunGameTask
 plugins {
     java
     `maven-publish`
-    alias(libs.plugins.moddevgradle)
+    alias(libs.plugins.moddev)
     alias(libs.plugins.shadow) apply false
-    alias(libs.plugins.modPublishPlugin)
+    alias(libs.plugins.mod.publish)
     alias(libs.plugins.gradleutils)
-    alias(libs.plugins.adapterUserdev)
-    alias(libs.plugins.wikiToolkit)
+    alias(libs.plugins.wiki.toolkit)
 }
 
 val versionConnector: String by project
@@ -36,12 +35,24 @@ if (!PUBLISH_RELEASE_TYPE.isPresent) {
 logger.lifecycle("Project version: $version")
 
 val mod: SourceSet by sourceSets.creating
-
 val shade: Configuration by configurations.creating
 
-java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
-    withSourcesJar()
+allprojects {
+    plugins.withType<JavaPlugin> {
+        java {
+            toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+            withSourcesJar()
+        }
+
+        tasks.withType<JavaCompile>().configureEach {
+            options.encoding = "UTF-8"
+        }
+
+        tasks.withType<AbstractArchiveTask>().configureEach {
+            isPreserveFileTimestamps = false
+            isReproducibleFileOrder = true
+        }
+    }
 }
 
 configurations {
@@ -54,22 +65,25 @@ configurations {
     }
 }
 
-println("Java: ${System.getProperty("java.version")}, JVM: ${System.getProperty("java.vm.version")} (${System.getProperty("java.vendor")}), Arch: ${System.getProperty("os.arch")}")
 neoForge {
-    // Specify the version of NeoForge to use.
     version = libs.versions.neoforge.get()
+
+    // Adapter compares patched classes with the unobfuscated vanilla bytecode.
+    val cleanMinecraft = layout.buildDirectory.file("connector/minecraft-renamed.jar").get().asFile
+    additionalMinecraftArtifacts.put("vanillaDeobfuscated", cleanMinecraft)
 
     accessTransformers {
         from(project.file("src/mod/resources/META-INF/accesstransformer.cfg"))
     }
 
     parchment {
-        mappingsVersion = libs.versions.parchment.get()
-        minecraftVersion = libs.versions.parchmentMc.get()
+        mappingsVersion = libs.versions.parchment.mappings.get()
+        minecraftVersion = libs.versions.parchment.mc.get()
     }
 
     runs {
         configureEach {
+            systemProperty("connector.clean.path", cleanMinecraft.absolutePath)
             additionalRuntimeClasspathConfiguration.extendsFrom(shade)
             additionalRuntimeClasspathConfiguration.dependencies.add(dependencies.create(files(tasks.jar)))
         }
@@ -105,7 +119,7 @@ neoForge {
 repositories {
     maven {
         name = "Sinytra"
-        url = uri("https://maven.su5ed.dev/releases")
+        url = uri("https://maven.sinytra.org")
         content {
             includeGroupAndSubgroups("org.sinytra")
         }
@@ -114,35 +128,26 @@ repositories {
         name = "Fabric"
         url = uri("https://maven.fabricmc.net")
     }
-    maven {
-        url = uri("https://www.cursemaven.com")
-        content {
-            includeGroup("curse.maven")
-        }
-    }
-    mavenLocal()
 }
 
 dependencies {
-    shade(libs.forgifiedFabricLoader)
-    shade(libs.classTweaker) { isTransitive = false }
-    shade(libs.forgeAutoRenamingTool) { isTransitive = false }
-    shade(libs.adapterCore) { isTransitive = false }
+    shade(libs.forgified.fabric.loader)
+    shade(libs.classtweaker) { isTransitive = false }
+    shade(libs.forge.auto.renaming.tool) { isTransitive = false }
+    shade(libs.adapter.core) { isTransitive = false }
     shade(project(":transformer")) { isTransitive = false }
 
-    val adapterRuntime = dependencies.create(libs.adapterRuntime.get())
+    val adapterRuntime = dependencies.create(libs.adapter.runtime.get())
     jarJar(adapterRuntime)
     implementation(adapterRuntime)
 
-    val forgifiedFabricApi = (dependencies.create(libs.forgifiedFabricApi.get()) as ExternalModuleDependency).apply {
+    val forgifiedFabricApi = (dependencies.create(libs.forgified.fabric.api.get()) as ExternalModuleDependency).apply {
         exclude(group = "org.sinytra", module = "forgified-fabric-loader")
     }
     implementation(forgifiedFabricApi)
     "modImplementation"(forgifiedFabricApi)
 
     "modCompileOnly"(sourceSets.main.get().output)
-
-//    implementation("curse.maven:connector-extras-913445:5618470")
 }
 
 val modJar: Jar by tasks.creating(Jar::class) {
@@ -208,12 +213,9 @@ tasks {
                 "Implementation-Version" to project.version,
                 "Implementation-Vendor" to "Sinytra",
                 "Automatic-Module-Name" to "org.sinytra.connector",
-                "Fabric-Loader-Version" to libs.versions.forgifiedFabricLoader.get().split("+")[1]
+                "Fabric-Loader-Version" to libs.versions.forgified.fabric.loader.get().split("+")[1]
             )
         }
-    }
-    withType<JavaCompile> {
-        options.encoding = "UTF-8"
     }
     assemble {
         dependsOn(fullJar)
