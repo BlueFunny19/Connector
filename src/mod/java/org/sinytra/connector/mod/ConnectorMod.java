@@ -1,22 +1,24 @@
 package org.sinytra.connector.mod;
 
+import java.io.InputStream;
+import java.net.URL;
+
 import com.electronwill.nightconfig.core.file.FileConfigBuilder;
 import com.electronwill.nightconfig.core.file.FileNotFoundAction;
 import com.electronwill.nightconfig.core.file.GenericBuilder;
 import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+
 import org.sinytra.connector.mod.compat.FluidHandlerCompat;
 import org.sinytra.connector.mod.compat.FluidHandlerCompatClient;
 import org.sinytra.connector.mod.compat.LazyEntityAttributes;
 import org.sinytra.connector.util.ConnectorUtil;
-import org.slf4j.Logger;
-
-import java.io.InputStream;
-import java.net.URL;
 
 @Mod(ConnectorUtil.CONNECTOR_MODID)
 public class ConnectorMod {

@@ -1,14 +1,16 @@
 package org.sinytra.connector.mod.compat;
 
-import net.minecraft.client.renderer.RenderType;
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import net.minecraft.client.renderer.RenderType;
 
 public class LateRenderTypesInit {
-    private static final VarHandle CHUNK_LAYER_ID = uncheck(() -> MethodHandles.privateLookupIn(RenderType.class, MethodHandles.lookup()).findVarHandle(RenderType.class, "chunkLayerId", int.class));
+    private static final VarHandle CHUNK_LAYER_ID = uncheck(
+            () -> MethodHandles.privateLookupIn(RenderType.class, MethodHandles.lookup())
+                    .findVarHandle(RenderType.class, "chunkLayerId", int.class));
 
     public static void regenerateRenderTypeIds() {
         int i = 0;

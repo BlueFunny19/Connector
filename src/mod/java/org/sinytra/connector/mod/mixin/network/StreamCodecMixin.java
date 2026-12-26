@@ -1,10 +1,11 @@
 package org.sinytra.connector.mod.mixin.network;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import net.minecraft.network.RegistryFriendlyByteBuf;
 
 // GenericPacketSplitter runs the encoder to figure out whether the packet needs splitting
 // Unfortunately, this breaks Fabric mod codecs that encode buffers, which need to have their

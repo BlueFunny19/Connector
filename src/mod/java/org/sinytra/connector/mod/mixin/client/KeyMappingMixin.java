@@ -1,16 +1,5 @@
 package org.sinytra.connector.mod.mixin.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.KeyMapping;
-import net.neoforged.fml.util.ObfuscationReflectionHelper;
-import net.neoforged.neoforge.client.settings.KeyMappingLookup;
-import net.neoforged.neoforge.client.settings.KeyModifier;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -19,20 +8,34 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+
+import net.minecraft.client.KeyMapping;
+
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
+import net.neoforged.neoforge.client.settings.KeyMappingLookup;
+import net.neoforged.neoforge.client.settings.KeyModifier;
+
 @Mixin(KeyMapping.class)
 public abstract class KeyMappingMixin {
     @Final
     @Shadow
     private static KeyMappingLookup MAP;
 
-    @Shadow(aliases = { "MAP" })
+    @Shadow(aliases = {"MAP"})
     private static final Map<InputConstants.Key, KeyMapping> vanillaKeyMapping;
 
     static {
         // Forge changes the signature of f_90810_ (MAP) so, as such, some mods may encounter issues
         // if they use the field in their code or otherwise reflect (see voxelmap)
         // The field is added back through a coremod, and here it is semi-delegated
-        final EnumMap<KeyModifier, Map<InputConstants.Key, Collection<KeyMapping>>> actualMap = ObfuscationReflectionHelper.getPrivateValue(KeyMappingLookup.class, MAP, "map");
+        final EnumMap<KeyModifier, Map<InputConstants.Key, Collection<KeyMapping>>> actualMap = ObfuscationReflectionHelper
+                .getPrivateValue(KeyMappingLookup.class, MAP, "map");
         final var delegate = actualMap.get(KeyModifier.NONE);
         vanillaKeyMapping = new Map<>() {
             @Override
@@ -64,7 +67,8 @@ public abstract class KeyMappingMixin {
             @Nullable
             @Override
             public KeyMapping put(InputConstants.Key key, KeyMapping value) {
-                final var old = MAP.getAll(key).stream().filter(m -> m.isActiveAndMatches(key)).findFirst().orElse(null);
+                final var old = MAP.getAll(key).stream().filter(m -> m.isActiveAndMatches(key)).findFirst()
+                        .orElse(null);
                 MAP.put(key, value);
                 return old;
             }
@@ -72,7 +76,8 @@ public abstract class KeyMappingMixin {
             @Override
             public KeyMapping remove(Object key) {
                 final InputConstants.Key actualKey = (InputConstants.Key) key;
-                final var old = MAP.getAll(actualKey).stream().filter(m -> m.isActiveAndMatches(actualKey)).findFirst().orElse(null);
+                final var old = MAP.getAll(actualKey).stream().filter(m -> m.isActiveAndMatches(actualKey)).findFirst()
+                        .orElse(null);
                 delegate.remove(key);
                 return old;
             }
@@ -81,7 +86,7 @@ public abstract class KeyMappingMixin {
             public boolean remove(Object key, Object value) {
                 Object curValue = get(key);
                 if (!Objects.equals(curValue, value) ||
-                    (curValue == null && !containsKey(key))) {
+                        (curValue == null && !containsKey(key))) {
                     return false;
                 }
                 MAP.remove((KeyMapping) value);
@@ -108,20 +113,19 @@ public abstract class KeyMappingMixin {
             @Override
             public Collection<KeyMapping> values() {
                 return delegate.values()
-                    .stream().flatMap(Collection::stream)
-                    .toList();
+                        .stream().flatMap(Collection::stream)
+                        .toList();
             }
 
             @NotNull
             @Override
             public Set<Entry<InputConstants.Key, KeyMapping>> entrySet() {
                 return delegate.entrySet().stream()
-                    .filter(e -> !e.getValue().isEmpty())
-                    .collect(Collectors.toMap(
-                        Entry::getKey,
-                        e -> ((ArrayList<KeyMapping>) e.getValue()).getFirst()
-                    ))
-                    .entrySet();
+                        .filter(e -> !e.getValue().isEmpty())
+                        .collect(Collectors.toMap(
+                                Entry::getKey,
+                                e -> ((ArrayList<KeyMapping>) e.getValue()).getFirst()))
+                        .entrySet();
             }
         };
     }

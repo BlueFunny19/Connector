@@ -1,7 +1,11 @@
 package org.sinytra.connector.transformer.transform;
 
 import java.lang.reflect.Modifier;
-import java.util.*;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.ClassWriter;

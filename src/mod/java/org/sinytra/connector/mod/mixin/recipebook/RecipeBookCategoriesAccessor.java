@@ -1,12 +1,13 @@
 package org.sinytra.connector.mod.mixin.recipebook;
 
-import net.minecraft.client.RecipeBookCategories;
+import java.util.List;
+import java.util.Map;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-import java.util.List;
-import java.util.Map;
+import net.minecraft.client.RecipeBookCategories;
 
 @Mixin(RecipeBookCategories.class)
 public interface RecipeBookCategoriesAccessor {

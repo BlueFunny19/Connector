@@ -1,17 +1,22 @@
 package org.sinytra.connector.transformer.runner.runtime;
 
-import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
-import org.spongepowered.asm.launch.platform.container.ContainerHandleURI;
-import org.spongepowered.asm.launch.platform.container.ContainerHandleVirtual;
-import org.spongepowered.asm.launch.platform.container.IContainerHandle;
-import org.spongepowered.asm.service.*;
-
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+
+import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import org.spongepowered.asm.launch.platform.container.ContainerHandleURI;
+import org.spongepowered.asm.launch.platform.container.ContainerHandleVirtual;
+import org.spongepowered.asm.launch.platform.container.IContainerHandle;
+import org.spongepowered.asm.service.IClassBytecodeProvider;
+import org.spongepowered.asm.service.IClassProvider;
+import org.spongepowered.asm.service.IClassTracker;
+import org.spongepowered.asm.service.IMixinAuditTrail;
+import org.spongepowered.asm.service.ITransformerProvider;
+import org.spongepowered.asm.service.MixinServiceAbstract;
 
 public class MixinServiceProbe extends MixinServiceAbstract {
     private final ProbeClassProvider classProvider = new ProbeClassProvider();

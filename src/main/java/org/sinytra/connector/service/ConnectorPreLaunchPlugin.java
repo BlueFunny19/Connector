@@ -1,5 +1,7 @@
 package org.sinytra.connector.service;
 
+import java.util.EnumSet;
+
 import cpw.mods.modlauncher.api.NamedPath;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.Opcodes;
@@ -7,10 +9,9 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
+
 import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.service.hacks.FabricASMFixer;
-
-import java.util.EnumSet;
 
 public class ConnectorPreLaunchPlugin implements ILaunchPluginService {
     public static final String NAME = "connector_pre_launch";

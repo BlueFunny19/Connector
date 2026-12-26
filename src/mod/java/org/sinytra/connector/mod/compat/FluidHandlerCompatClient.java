@@ -2,14 +2,16 @@ package org.sinytra.connector.mod.compat;
 
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderHandler;
 import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderHandlerRegistry;
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.material.FluidState;
+
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
-import org.jetbrains.annotations.Nullable;
 
 public final class FluidHandlerCompatClient {
 
@@ -55,5 +57,6 @@ public final class FluidHandlerCompatClient {
         });
     }
 
-    private FluidHandlerCompatClient() {}
+    private FluidHandlerCompatClient() {
+    }
 }

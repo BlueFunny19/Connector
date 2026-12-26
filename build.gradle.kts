@@ -80,8 +80,6 @@ allprojects {
     apply(plugin = "com.diffplug.spotless")
 
     spotless {
-        // Keep integration diffs local to the files changed since the upstream fork point.
-        ratchetFrom("5a2f668ad492c1586c279a197423f5a1d1a16509")
         java {
             target("src/**/*.java")
             eclipse("4.35").configFile(rootProject.file("codeformat/eclipse.xml"))

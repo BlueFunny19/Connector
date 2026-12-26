@@ -1,15 +1,15 @@
 package org.sinytra.connector.mod.compat.fieldtypes;
 
+import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
+
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.ObjectCollection;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
 import org.jetbrains.annotations.NotNull;
-
-import java.util.Map;
-import java.util.function.BiConsumer;
-import java.util.function.Function;
-import java.util.function.IntFunction;
 
 public class RedirectingInt2ObjectMap<K, V> implements Int2ObjectMap<V> {
     private final IntFunction<K> keyFunction;
@@ -17,7 +17,8 @@ public class RedirectingInt2ObjectMap<K, V> implements Int2ObjectMap<V> {
     private final Map<K, V> map;
     private V defaultReturnValue;
 
-    public RedirectingInt2ObjectMap(IntFunction<K> keyFunction, Function<K, Integer> reverseKeyFunction, Map<K, V> map) {
+    public RedirectingInt2ObjectMap(IntFunction<K> keyFunction, Function<K, Integer> reverseKeyFunction,
+            Map<K, V> map) {
         this.keyFunction = keyFunction;
         this.reverseKeyFunction = reverseKeyFunction;
         this.map = map;

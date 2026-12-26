@@ -1,13 +1,15 @@
 package org.sinytra.connector.mod;
 
-import net.neoforged.fml.CrashReportCallables;
-import net.neoforged.neoforgespi.language.IModInfo;
-import org.apache.commons.lang3.StringUtils;
-import org.sinytra.connector.ConnectorEarlyLoader;
-import org.sinytra.connector.util.ConnectorUtil;
-
 import java.util.List;
 import java.util.Locale;
+
+import org.apache.commons.lang3.StringUtils;
+
+import net.neoforged.fml.CrashReportCallables;
+import net.neoforged.neoforgespi.language.IModInfo;
+
+import org.sinytra.connector.ConnectorEarlyLoader;
+import org.sinytra.connector.util.ConnectorUtil;
 
 public final class CrashReportUpgrade {
 
@@ -18,7 +20,8 @@ public final class CrashReportUpgrade {
             builder.append("\n").append(StringUtils.repeat('=', 25));
             builder.append("\nSINYTRA CONNECTOR IS PRESENT!");
             builder.append("\nPlease verify issues are not caused by Connector before reporting them to mod authors.");
-            builder.append("\nIf you're unsure, file a report on Connector's issue tracker found at ").append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
+            builder.append("\nIf you're unsure, file a report on Connector's issue tracker found at ")
+                    .append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
             builder.append("\n").append(StringUtils.repeat('=', 25));
             builder.append("\n\n");
             return builder.toString();
@@ -29,24 +32,25 @@ public final class CrashReportUpgrade {
             StringBuilder builder = new StringBuilder();
             builder.append(version);
             builder.append("\n\t\tSINYTRA CONNECTOR IS PRESENT!");
-            builder.append("\n\t\tPlease verify issues are not caused by Connector before reporting them to mod authors. If you're unsure, file a report on Connector's issue tracker.");
-            builder.append("\n\t\tConnector's issue tracker can be found at ").append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
+            builder.append(
+                    "\n\t\tPlease verify issues are not caused by Connector before reporting them to mod authors. If you're unsure, file a report on Connector's issue tracker.");
+            builder.append("\n\t\tConnector's issue tracker can be found at ")
+                    .append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
             List<IModInfo> mods = ConnectorEarlyLoader.getConnectorMods();
             if (!mods.isEmpty()) {
                 builder.append("\n\t\tInstalled Fabric mods:");
                 builder.append("\n\t\t").append(String.format(Locale.ENGLISH, format,
-                    StringUtils.repeat('=', 50),
-                    StringUtils.repeat('=', 30),
-                    StringUtils.repeat('=', 30),
-                    StringUtils.repeat('=', 20)
-                ));
+                        StringUtils.repeat('=', 50),
+                        StringUtils.repeat('=', 30),
+                        StringUtils.repeat('=', 30),
+                        StringUtils.repeat('=', 20)));
                 mods.stream()
-                    .map(m -> String.format(Locale.ENGLISH, format,
-                        m.getOwningFile().getFile().getFileName(),
-                        m.getDisplayName(),
-                        m.getModId(),
-                        m.getVersion().toString()))
-                    .forEach(s -> builder.append("\n\t\t").append(s));
+                        .map(m -> String.format(Locale.ENGLISH, format,
+                                m.getOwningFile().getFile().getFileName(),
+                                m.getDisplayName(),
+                                m.getModId(),
+                                m.getVersion().toString()))
+                        .forEach(s -> builder.append("\n\t\t").append(s));
             }
             return builder.toString();
         });

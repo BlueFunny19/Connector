@@ -1,23 +1,27 @@
 package org.sinytra.connector.service.hacks;
 
-import net.neoforged.fml.common.asm.enumextension.RuntimeEnumExtender;
+import java.util.List;
+
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 
-import java.util.List;
+import net.neoforged.fml.common.asm.enumextension.RuntimeEnumExtender;
 
 public class LenientRuntimeEnumExtender extends RuntimeEnumExtender {
     @Override
     public int processClassWithFlags(Phase phase, ClassNode classNode, Type classType, String reason) {
-        if ((classNode.access & Opcodes.ACC_ENUM) == 0)
+        if ((classNode.access & Opcodes.ACC_ENUM) == 0) {
             return ComputeFlags.NO_REWRITE;
-        // Modified query flags that do not include ACC_FINAL 
+        }
+
+        // Modified query flags that do not include ACC_FINAL
         int flags = Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC;
         Type array = Type.getType("[" + classType.getDescriptor());
-        List<FieldNode> values = classNode.fields.stream().filter(f -> f.desc.contentEquals(array.getDescriptor()) && (f.access & flags) == flags)
-            .toList();
+        List<FieldNode> values = classNode.fields.stream()
+                .filter(f -> f.desc.contentEquals(array.getDescriptor()) && (f.access & flags) == flags)
+                .toList();
         if (values.size() == 1) {
             FieldNode node = values.getFirst();
             if ((node.access & Opcodes.ACC_FINAL) == 0) {

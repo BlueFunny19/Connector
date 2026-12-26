@@ -1,25 +1,28 @@
 package org.sinytra.connector.mod.compat;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import com.mojang.logging.LogUtils;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariantAttributes;
 import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.material.Fluid;
+
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.neoforged.neoforge.registries.RegisterEvent;
-import org.sinytra.connector.ConnectorEarlyLoader;
-import org.slf4j.Logger;
 
-import java.util.HashMap;
-import java.util.Map;
+import org.sinytra.connector.ConnectorEarlyLoader;
 
 public final class FluidHandlerCompat {
     private static final Map<Fluid, FluidType> FABRIC_FLUID_TYPES = new HashMap<>();
@@ -48,7 +51,10 @@ public final class FluidHandlerCompat {
             // Allow Forge mods to access Fabric fluid properties
             ResourceKey<Fluid> key = entry.getKey();
             Fluid fluid = entry.getValue();
-            if (ModList.get().getModContainerById(key.location().getNamespace()).map(c -> ConnectorEarlyLoader.isConnectorMod(c.getModId())).orElseGet(() -> FabricLoader.getInstance().getModContainer(key.location().getNamespace()).map(c -> ConnectorEarlyLoader.isConnectorMod(c.getMetadata().getId())).orElse(false))) {
+            if (ModList.get().getModContainerById(key.location().getNamespace())
+                    .map(c -> ConnectorEarlyLoader.isConnectorMod(c.getModId()))
+                    .orElseGet(() -> FabricLoader.getInstance().getModContainer(key.location().getNamespace())
+                            .map(c -> ConnectorEarlyLoader.isConnectorMod(c.getMetadata().getId())).orElse(false))) {
                 FluidType type = new FabricFluidType(FluidType.Properties.create(), fluid);
                 FABRIC_FLUID_TYPES.put(fluid, type);
                 FABRIC_FLUID_TYPES_BY_NAME.put(key.location(), type);
@@ -57,7 +63,8 @@ public final class FluidHandlerCompat {
     }
 
     private static void onRegisterFluids(RegisterEvent event) {
-        event.register(NeoForgeRegistries.Keys.FLUID_TYPES, helper -> FABRIC_FLUID_TYPES_BY_NAME.forEach(helper::register));
+        event.register(NeoForgeRegistries.Keys.FLUID_TYPES,
+                helper -> FABRIC_FLUID_TYPES_BY_NAME.forEach(helper::register));
     }
 
     static class FabricFluidType extends FluidType {
@@ -79,5 +86,6 @@ public final class FluidHandlerCompat {
         }
     }
 
-    private FluidHandlerCompat() {}
+    private FluidHandlerCompat() {
+    }
 }

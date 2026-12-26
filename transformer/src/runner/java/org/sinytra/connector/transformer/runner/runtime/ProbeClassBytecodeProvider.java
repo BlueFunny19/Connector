@@ -1,14 +1,14 @@
 package org.sinytra.connector.transformer.runner.runtime;
 
+import java.io.IOException;
+import java.net.URL;
+
 import com.google.common.io.Resources;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.service.IClassBytecodeProvider;
 import org.spongepowered.asm.transformers.MixinClassReader;
-
-import java.io.IOException;
-import java.net.URL;
 
 public class ProbeClassBytecodeProvider implements IClassBytecodeProvider {
     private final ILaunchPluginService.ITransformerLoader transformerLoader;

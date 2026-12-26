@@ -16,7 +16,8 @@ public class LateSheetsInit {
         });
 
         BuiltInRegistries.DECORATED_POT_PATTERN.registryKeySet().stream()
-            .filter(key -> !Sheets.DECORATED_POT_MATERIALS.containsKey(key))
-            .forEach(key -> Sheets.DECORATED_POT_MATERIALS.put(key, Sheets.createDecoratedPotMaterial(key.location())));
+                .filter(key -> !Sheets.DECORATED_POT_MATERIALS.containsKey(key))
+                .forEach(key -> Sheets.DECORATED_POT_MATERIALS.put(key,
+                        Sheets.createDecoratedPotMaterial(key.location())));
     }
 }

@@ -1,21 +1,24 @@
 package org.sinytra.connector.mod.mixin.block;
 
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BeaconBeamBlock;
 import net.minecraft.world.level.block.state.BlockState;
+
 import net.neoforged.neoforge.common.extensions.IBlockExtension;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = IBlockExtension.class, priority = 500)
 public interface IBlockExtensionMixin {
     @Inject(at = @At("HEAD"), method = "getBeaconColorMultiplier")
-    private void textureColorInjectionPoint(BlockState state, LevelReader levelReader, BlockPos pos, BlockPos beaconPos, CallbackInfoReturnable<Integer> cir) {
+    private void textureColorInjectionPoint(BlockState state, LevelReader levelReader, BlockPos pos, BlockPos beaconPos,
+            CallbackInfoReturnable<Integer> cir) {
         // This mixin adds both an injection target with swapped block pos parameters (to match the vanilla local order)
         // and a safe cast around the LevelReader as the Neo extension downgrades the type from Level
         if (this instanceof BeaconBeamBlock bb && levelReader instanceof Level level) {

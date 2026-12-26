@@ -1,11 +1,6 @@
 package org.sinytra.connector.locator;
 
-import com.google.common.base.Suppliers;
-import com.mojang.logging.LogUtils;
-import net.neoforged.fml.loading.FMLEnvironment;
-import org.apache.commons.lang3.RandomStringUtils;
-import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,7 +12,13 @@ import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import com.google.common.base.Suppliers;
+import com.mojang.logging.LogUtils;
+import org.apache.commons.lang3.RandomStringUtils;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+import net.neoforged.fml.loading.FMLEnvironment;
 
 /**
  * Handles locating and retrieving embedded jars that are shipped with Connector,
@@ -38,7 +39,8 @@ public final class EmbeddedDependencies {
         String ver = EmbeddedDependencies.class.getPackage().getImplementationVersion();
         if (ver == null) {
             LOGGER.error("Missing Connector jar version, disabling transformer caching");
-            // Return a random string to still write an input file, so that once we have a proper version available we refresh the cache
+            // Return a random string to still write an input file, so that once we have a proper version available we
+            // refresh the cache
             return RandomStringUtils.randomAlphabetic(5);
         }
         return ver + "," + FMLEnvironment.dist.name().toLowerCase();
@@ -64,5 +66,6 @@ public final class EmbeddedDependencies {
         return manifest.getMainAttributes();
     }
 
-    private EmbeddedDependencies() {}
+    private EmbeddedDependencies() {
+    }
 }

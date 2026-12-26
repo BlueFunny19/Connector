@@ -17,10 +17,10 @@
  */
 package org.sinytra.connector.locator.filter;
 
-import cpw.mods.niofs.union.UnionPathFilter;
-
 import java.nio.file.Path;
 import java.util.Set;
+
+import cpw.mods.niofs.union.UnionPathFilter;
 
 // Source
 // https://github.com/McModLauncher/bootstraplauncher/blob/09c1f9980369e01724d6e8842c23dcf8a53fb46d/src/main/java/cpw/mods/bootstraplauncher/BootstrapLauncher.java#L165-L179
@@ -30,12 +30,14 @@ public record PackageTracker(Set<String> packages) implements UnionPathFilter {
         // This method returns true if the given path is allowed within the JAR (filters out 'bad' paths)
 
         if (this.packages.isEmpty() || // This is the first jar, nothing is claimed yet, so allow everything
-            path.startsWith("META-INF/")) // Every module can have their own META-INF
+                path.startsWith("META-INF/")) // Every module can have their own META-INF
             return true;
 
         int idx = path.lastIndexOf('/');
         return idx < 0 || // Resources at the root are allowed to co-exist
-            idx == path.length() - 1 || // All directories can have a potential to exist without conflict, we only care about real files.
-            !this.packages.contains(path.substring(0, idx).replace('/', '.')); // If the package hasn't been used by a previous JAR
+                idx == path.length() - 1 || // All directories can have a potential to exist without conflict, we only
+                                            // care about real files.
+                !this.packages.contains(path.substring(0, idx).replace('/', '.')); // If the package hasn't been used by
+                                                                                   // a previous JAR
     }
 }

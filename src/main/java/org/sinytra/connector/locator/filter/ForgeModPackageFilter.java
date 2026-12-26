@@ -1,5 +1,11 @@
 package org.sinytra.connector.locator.filter;
 
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+
+import java.lang.invoke.VarHandle;
+import java.nio.file.FileSystem;
+import java.util.Set;
+
 import com.google.common.collect.Sets;
 import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.SecureJar;
@@ -7,27 +13,29 @@ import cpw.mods.jarhandling.impl.Jar;
 import cpw.mods.jarhandling.impl.JarContentsImpl;
 import cpw.mods.niofs.union.UnionFileSystem;
 import cpw.mods.niofs.union.UnionPathFilter;
-import net.neoforged.neoforgespi.locating.IModFile;
-import org.sinytra.connector.util.ConnectorUtil;
 import org.slf4j.Logger;
 
-import java.lang.invoke.VarHandle;
-import java.nio.file.FileSystem;
-import java.util.Set;
+import net.neoforged.neoforgespi.locating.IModFile;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import org.sinytra.connector.util.ConnectorUtil;
 
 /**
- * Some of the packages we ship (mainly coming from fabric loader) are included by other Forge mods as well, without any relocation.
- * Unfortunately, in our case we can't easily relocate the packages without also mapping all their usages in fabric mods, and possibly risking breaking reflective access
- * or other non-direct references. Our (slightly hacky) solution for this is to find and filter out any packages we ship from other discovered forge mods.
+ * Some of the packages we ship (mainly coming from fabric loader) are included by other Forge mods as well, without any
+ * relocation.
+ * Unfortunately, in our case we can't easily relocate the packages without also mapping all their usages in fabric
+ * mods, and possibly risking breaking reflective access
+ * or other non-direct references. Our (slightly hacky) solution for this is to find and filter out any packages we ship
+ * from other discovered forge mods.
  */
 public final class ForgeModPackageFilter {
     private static final Logger LOGGER = LogUtils.getLogger();
-    
-    private static final VarHandle JAR_CONTENTS = uncheck(() -> ConnectorUtil.TRUSTED_LOOKUP.findVarHandle(Jar.class, "contents", JarContentsImpl.class));
-    private static final VarHandle JAR_CONTENTS_PACKAGES = uncheck(() -> ConnectorUtil.TRUSTED_LOOKUP.findVarHandle(JarContentsImpl.class, "packages", Set.class));
-    private static final VarHandle UPFS_FILTER = uncheck(() -> ConnectorUtil.TRUSTED_LOOKUP.findVarHandle(UnionFileSystem.class, "pathFilter", UnionPathFilter.class));
+
+    private static final VarHandle JAR_CONTENTS = uncheck(
+            () -> ConnectorUtil.TRUSTED_LOOKUP.findVarHandle(Jar.class, "contents", JarContentsImpl.class));
+    private static final VarHandle JAR_CONTENTS_PACKAGES = uncheck(
+            () -> ConnectorUtil.TRUSTED_LOOKUP.findVarHandle(JarContentsImpl.class, "packages", Set.class));
+    private static final VarHandle UPFS_FILTER = uncheck(() -> ConnectorUtil.TRUSTED_LOOKUP
+            .findVarHandle(UnionFileSystem.class, "pathFilter", UnionPathFilter.class));
 
     public static void filterPackages(Iterable<IModFile> fmlMods) {
         // Get all packages in our jar

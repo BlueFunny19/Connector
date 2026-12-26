@@ -1,13 +1,14 @@
 package org.sinytra.connector.mod.compat.fieldtypes;
 
-import net.minecraft.core.IdMapper;
-import org.jetbrains.annotations.NotNull;
-
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+
+import org.jetbrains.annotations.NotNull;
+
+import net.minecraft.core.IdMapper;
 
 public class RedirectingIdMapper<K, V> extends IdMapper<V> {
     private final IntFunction<K> keyFunction;

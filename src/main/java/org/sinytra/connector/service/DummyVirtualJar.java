@@ -1,6 +1,6 @@
 package org.sinytra.connector.service;
 
-import cpw.mods.jarhandling.SecureJar;
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.io.InputStream;
 import java.lang.module.ModuleDescriptor;
@@ -14,32 +14,74 @@ import java.util.function.Supplier;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import cpw.mods.jarhandling.SecureJar;
 
 public class DummyVirtualJar implements SecureJar {
     private final ModuleDataProvider moduleDataProvider;
 
-    public DummyVirtualJar(String name, Set<String> packages, Supplier<Manifest> manifest, Function<String, Optional<InputStream>> fileLookup) {
+    public DummyVirtualJar(String name, Set<String> packages, Supplier<Manifest> manifest,
+            Function<String, Optional<InputStream>> fileLookup) {
         this(name, name, packages, manifest, fileLookup);
     }
-    
-    public DummyVirtualJar(String name, String moduleName, Set<String> packages, Supplier<Manifest> manifest, Function<String, Optional<InputStream>> fileLookup) {
+
+    public DummyVirtualJar(String name, String moduleName, Set<String> packages, Supplier<Manifest> manifest,
+            Function<String, Optional<InputStream>> fileLookup) {
         this.moduleDataProvider = new VirtualModuleDataProvider(name, moduleName, packages, manifest, fileLookup);
     }
 
-    //@formatter:off
-    @Override public ModuleDataProvider moduleDataProvider() {return moduleDataProvider;}
-    @Override public Path getPrimaryPath() {return Path.of(moduleDataProvider().uri());}
-    @Override public CodeSigner[] getManifestSigners() {return null;}
-    @Override public Status verifyPath(Path path) {return Status.NONE;}
-    @Override public Status getFileStatus(String name) {return Status.NONE;}
-    @Override public Attributes getTrustedManifestEntries(String name) {return null;}
-    @Override public boolean hasSecurityData() {return false;}
-    @Override public void close() {}
-    @Override public String name() {return moduleDataProvider().name();}
-    @Override public Path getPath(String first, String... rest) {return getPrimaryPath();}
-    @Override public Path getRootPath() {return getPrimaryPath();}
-    //@formatter:on
+    @Override
+    public ModuleDataProvider moduleDataProvider() {
+        return moduleDataProvider;
+    }
+
+    @Override
+    public Path getPrimaryPath() {
+        return Path.of(moduleDataProvider().uri());
+    }
+
+    @Override
+    public CodeSigner[] getManifestSigners() {
+        return null;
+    }
+
+    @Override
+    public Status verifyPath(Path path) {
+        return Status.NONE;
+    }
+
+    @Override
+    public Status getFileStatus(String name) {
+        return Status.NONE;
+    }
+
+    @Override
+    public Attributes getTrustedManifestEntries(String name) {
+        return null;
+    }
+
+    @Override
+    public boolean hasSecurityData() {
+        return false;
+    }
+
+    @Override
+    public void close() {
+    }
+
+    @Override
+    public String name() {
+        return moduleDataProvider().name();
+    }
+
+    @Override
+    public Path getPath(String first, String... rest) {
+        return getPrimaryPath();
+    }
+
+    @Override
+    public Path getRootPath() {
+        return getPrimaryPath();
+    }
 
     public static class VirtualModuleDataProvider implements SecureJar.ModuleDataProvider {
         private final String name;
@@ -51,7 +93,8 @@ public class DummyVirtualJar implements SecureJar {
         private ModuleDescriptor descriptor;
         private Manifest manifest;
 
-        public VirtualModuleDataProvider(String name, String moduleName, Set<String> packages, Supplier<Manifest> manifest, Function<String, Optional<InputStream>> fileLookup) {
+        public VirtualModuleDataProvider(String name, String moduleName, Set<String> packages,
+                Supplier<Manifest> manifest, Function<String, Optional<InputStream>> fileLookup) {
             this.name = name;
             this.moduleName = moduleName;
             this.packages = packages;

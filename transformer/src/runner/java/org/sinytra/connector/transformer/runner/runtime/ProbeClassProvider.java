@@ -1,9 +1,9 @@
 package org.sinytra.connector.transformer.runner.runtime;
 
+import java.net.URL;
+
 import cpw.mods.modlauncher.Launcher;
 import org.spongepowered.asm.service.IClassProvider;
-
-import java.net.URL;
 
 public class ProbeClassProvider implements IClassProvider {
     @Override

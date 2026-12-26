@@ -5,6 +5,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+
 import org.sinytra.connector.mod.compat.LateRenderTypesInit;
 import org.sinytra.connector.mod.compat.LateSheetsInit;
 import org.sinytra.connector.util.ConnectorUtil;
