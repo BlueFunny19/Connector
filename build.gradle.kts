@@ -41,6 +41,9 @@ val shade: Configuration by configurations.creating
 
 val fabricTestChild by tasks.registering(Jar::class) {
     from("src/gameTest/fixtures/fabric")
+    from(gameTest.output.classesDirs) {
+        include("org/sinytra/connectortest/NestedMarker.class")
+    }
     archiveFileName.set("fabric-child.jar")
     destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
 }
@@ -52,7 +55,9 @@ val nativeTestChild by tasks.registering(Jar::class) {
 }
 
 val gameTestJar by tasks.registering(Jar::class) {
-    from(gameTest.output)
+    from(gameTest.output) {
+        exclude("org/sinytra/connectortest/NestedMarker.class")
+    }
     into("META-INF/jars") {
         from(fabricTestChild, nativeTestChild)
     }
@@ -282,7 +287,8 @@ tasks {
         dependsOn(fullJar)
     }
     withType<RunGameTask> {
-        dependsOn(jar)
+        // ModDev writes a legacy classpath file without building the jars it references.
+        dependsOn(jar, shade)
     }
     named("runGameTestServer") {
         dependsOn(gameTestJar)
@@ -297,7 +303,7 @@ tasks {
             // A loader failure can terminate the game with exit code zero before any test runs.
             val log = gameTestDirectory.get().file("logs/latest.log").asFile
             val output = log.readText()
-            val expected = 9
+            val expected = 10
             check("Running test batch 'connector:0' ($expected tests)" in output &&
                     "All $expected required tests passed" in output) {
                 "Expected $expected Connector game tests to pass. See $log"

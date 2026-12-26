@@ -95,6 +95,21 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
     }
 
     @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void splitPackages(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        var parent = loader.getModContainer("connector_test").orElseThrow();
+        var child = loader.getModContainer("connector-test-child").orElseThrow();
+
+        helper.assertTrue(NestedMarker.class.getModule() == ConnectorGameTest.class.getModule(),
+                "The parent and child must share the same Java package owner");
+        helper.assertTrue(child.findPath("child-only.txt").isPresent(), "Missing child resource");
+        helper.assertTrue(parent.findPath("child-only.txt").isEmpty(), "Child resource leaked into the parent");
+        helper.assertTrue(child.findPath("connector-test.mixins.json").isEmpty(),
+                "Parent mixins leaked into the child");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
     public static void nativeProviders(GameTestHelper helper) {
         var loader = FabricLoader.getInstance();
         var parent = loader.getModContainer("connector_test").orElseThrow();
