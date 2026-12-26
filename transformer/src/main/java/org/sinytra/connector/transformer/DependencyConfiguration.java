@@ -20,8 +20,7 @@ public record DependencyConfiguration(Collection<String> knownMods, Map<String, 
                 .orElse(null);
     }
 
-    public String cacheKey() {
-        // Only installed alternatives can affect the dependencies written to transformed jars.
+    public Map<String, String> activeAliases() {
         var active = new TreeMap<String, String>();
         this.aliases.forEach((name, replacements) -> {
             if (this.knownMods.contains(name)) {
@@ -33,6 +32,11 @@ public record DependencyConfiguration(Collection<String> knownMods, Map<String, 
             }
         });
 
+        return active;
+    }
+
+    public String cacheKey() {
+        var active = activeAliases();
         return active.isEmpty() ? "" : ",aliases=" + active;
     }
 }

@@ -86,7 +86,9 @@ class FabricMetadataTransformerTest {
         assertEquals("3", depends.get("existing").getAsString());
         assertEquals("4", depends.get("unknown").getAsString());
 
+        assertEquals(Map.of("alias", "native"), aliases.activeAliases());
         var changed = new DependencyConfiguration(Set.of("native", "alias", "existing"), aliases.aliases());
+        assertTrue(changed.activeAliases().isEmpty());
         assertNotEquals(aliases.cacheKey(), changed.cacheKey());
         assertEquals("", changed.cacheKey());
     }

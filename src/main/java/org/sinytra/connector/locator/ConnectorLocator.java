@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.stream.Collectors;
 
+import com.google.common.collect.ImmutableMultimap;
 import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.JarContentsBuilder;
 import cpw.mods.jarhandling.SecureJar;
@@ -65,9 +66,7 @@ public class ConnectorLocator implements IDependencyLocator {
         }
 
         try {
-            var config = ConnectorConfig.INSTANCE.get();
-            FabricLoaderImpl.INSTANCE.ignoreMods(config.hiddenMods());
-            FabricLoaderImpl.INSTANCE.aliasMods(config.globalModAliases());
+            FabricLoaderImpl.INSTANCE.ignoreMods(ConnectorConfig.INSTANCE.get().hiddenMods());
 
             locateFabricMods(loadedMods, pipeline);
         } catch (PriorityModLoadingException e) {
@@ -123,10 +122,6 @@ public class ConnectorLocator implements IDependencyLocator {
         var candidates = scan.mods().stream()
                 .filter(candidate -> !nativeIds.contains(candidate.id()))
                 .toList();
-        if (candidates.isEmpty()) {
-            return;
-        }
-
         Set<String> knownMods = new HashSet<>(nativeIds);
         for (var candidate : candidates) {
             knownMods.add(candidate.id());
@@ -135,6 +130,17 @@ public class ConnectorLocator implements IDependencyLocator {
         }
 
         var environment = new ConnectorTransformerEnvironment(files, knownMods);
+        // Register only the replacements used by the resolver. Registering a real mod ID as
+        // another mod's alias would make Fabric reject both as duplicate providers.
+        var aliases = ImmutableMultimap.<String, String>builder();
+        environment.getDependencyConfiguration().activeAliases()
+                .forEach((alias, provider) -> aliases.put(FabricMetadataTransformer.normalizeModId(provider), alias));
+        FabricLoaderImpl.INSTANCE.aliasMods(aliases.build());
+
+        if (candidates.isEmpty()) {
+            return;
+        }
+
         var transformer = new JarTransformer(environment);
         Map<String, TransformableJar> jars = new LinkedHashMap<>();
         Map<String, ModOrigin> origins = new HashMap<>();
