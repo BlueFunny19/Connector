@@ -30,7 +30,7 @@ public final class TransformerUtil {
             System.getProperty("connector.cache.enabled", "true"));
 
     public static CacheFile getCached(@Nullable Path input, Path output, String cacheVersion) {
-        Path inputCache = output.resolveSibling(output.getFileName() + ".input");
+        Path inputCache = cachePath(output);
         try {
             if (!CACHE_ENABLED) {
                 Files.deleteIfExists(inputCache);
@@ -43,15 +43,23 @@ public final class TransformerUtil {
             }
 
             boolean hit = Files.isRegularFile(output) && Files.isRegularFile(inputCache)
-                    && checksum.equals(Files.readString(inputCache));
+                    && Files.readString(inputCache).equals(cacheStamp(checksum, output));
             if (!hit) {
                 // A failed retry must never leave new output paired with an old, valid checksum.
                 Files.deleteIfExists(inputCache);
             }
-            return new CacheFile(inputCache, checksum, hit);
+            return new CacheFile(output, checksum, hit);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static Path cachePath(Path output) {
+        return output.resolveSibling(output.getFileName() + ".input");
+    }
+
+    private static String cacheStamp(String inputChecksum, Path output) throws IOException {
+        return inputChecksum + "," + MoreFiles.asByteSource(output).hash(Hashing.sha256());
     }
 
     public static void cache(@Nullable Path input, Path output, ServiceRunner action, String cacheVersion) {
@@ -73,12 +81,12 @@ public final class TransformerUtil {
     }
 
     public static class CacheFile {
-        private final Path inputCache;
+        private final Path output;
         private final String inputChecksum;
         private boolean isUpToDate;
 
-        public CacheFile(Path inputCache, String inputChecksum, boolean isUpToDate) {
-            this.inputCache = inputCache;
+        private CacheFile(@Nullable Path output, @Nullable String inputChecksum, boolean isUpToDate) {
+            this.output = output;
             this.inputChecksum = inputChecksum;
             this.isUpToDate = isUpToDate;
         }
@@ -88,9 +96,9 @@ public final class TransformerUtil {
         }
 
         public void save() {
-            if (this.inputCache != null) {
+            if (this.output != null) {
                 try {
-                    Files.writeString(this.inputCache, this.inputChecksum);
+                    Files.writeString(cachePath(this.output), cacheStamp(this.inputChecksum, this.output));
                     this.isUpToDate = true;
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);

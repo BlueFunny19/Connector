@@ -42,6 +42,20 @@ class ProbeModDiscovererTest {
         assertArrayEquals(other, Files.readAllBytes(libraries.getLast()));
     }
 
+    @Test
+    void replacesDamagedNestedFiles(@TempDir Path directory) throws IOException {
+        byte[] library = jar("content", "nested".getBytes(UTF_8));
+        var parent = Files.write(directory.resolve("parent.jar"), jar("META-INF/jars/library.jar", library));
+        var temp = directory.resolve("temp");
+        var first = ProbeModDiscoverer.resolveClassPath(List.of(parent), temp);
+        Files.write(first.getLast(), new byte[library.length]);
+
+        var restored = ProbeModDiscoverer.resolveClassPath(List.of(parent), temp);
+
+        assertEquals(first, restored);
+        assertArrayEquals(library, Files.readAllBytes(restored.getLast()));
+    }
+
     private static byte[] jar(String name, byte[] contents) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var jar = new JarOutputStream(bytes)) {

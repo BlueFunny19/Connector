@@ -55,9 +55,10 @@ public final class NestedJars {
             }
 
             Path output = directory.resolve(checksum).resolve(filename);
-            if (!Files.isRegularFile(output)) {
+            // A previous extraction may have been interrupted or changed on disk.
+            if (!Files.isRegularFile(output) || Files.mismatch(temporary, output) != -1) {
                 Files.createDirectories(output.getParent());
-                Files.move(temporary, output);
+                Files.move(temporary, output, StandardCopyOption.REPLACE_EXISTING);
             }
             return output;
         } finally {

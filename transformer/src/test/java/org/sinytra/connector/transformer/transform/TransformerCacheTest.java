@@ -36,6 +36,19 @@ class TransformerCacheTest {
     }
 
     @Test
+    void repairsDamagedOutputEvenWhenItsSizeIsUnchanged() throws IOException {
+        Path input = Files.writeString(directory.resolve("input.jar"), "correct");
+        Path output = directory.resolve("output.jar");
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "client");
+        Files.writeString(output, "damaged");
+
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "client");
+
+        assertEquals("correct", Files.readString(output));
+        assertTrue(TransformerUtil.getCached(input, output, "client").isUpToDate());
+    }
+
+    @Test
     void interruptedRewriteDoesNotReuseTheLastChecksum() throws IOException {
         Path input = Files.writeString(directory.resolve("input.jar"), "success");
         Path output = directory.resolve("output.jar");
