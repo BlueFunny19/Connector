@@ -1,5 +1,7 @@
 package org.sinytra.connectortest;
 
+import java.util.function.Supplier;
+
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -11,9 +13,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
@@ -121,6 +127,39 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(child.getContainingMod().orElseThrow() == parent, "Incorrect native parent");
         helper.assertTrue(child.getOrigin().getParentSubLocation().equals("META-INF/jars/native-child.jar"),
                 "Lost the native jar location");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void developmentTranslations(GameTestHelper helper) {
+        var id = ResourceLocation.fromNamespaceAndPath("connector_test", "argument");
+        var component = Component.translatableWithFallback("connector_test.missing", "%s %s", id, null);
+
+        helper.assertTrue(component.getString().equals("connector_test:argument null"),
+                "Non-primitive translation arguments must format as they do in production");
+        helper.assertFalse(TranslatableContents.isAllowedPrimitiveArgument(id),
+                "Displaying the argument must not change the serialization rules");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void vanillaCreativeTab(GameTestHelper helper) throws ReflectiveOperationException {
+        // Connector adds this vanilla constructor at runtime. It is absent from the NeoForge compile classpath.
+        var constructor = CreativeModeTab.class.getConstructor(CreativeModeTab.Row.class, int.class,
+                CreativeModeTab.Type.class, Component.class, Supplier.class,
+                CreativeModeTab.DisplayItemsGenerator.class);
+        Supplier<ItemStack> icon = () -> Items.STICK.getDefaultInstance();
+        CreativeModeTab.DisplayItemsGenerator generator = (parameters, output) -> output.accept(Items.STICK);
+        var title = Component.literal("Example");
+        var tab = constructor.newInstance(CreativeModeTab.Row.TOP, 0, CreativeModeTab.Type.CATEGORY, title, icon,
+                generator);
+        var defaults = CreativeModeTab.builder().title(title).icon(icon).displayItems(generator).build();
+
+        helper.assertTrue(tab.getIconItem().is(Items.STICK), "Lost the icon supplier");
+        helper.assertTrue(tab.getTabsImage().equals(defaults.getTabsImage()), "Incorrect tabs image");
+        helper.assertTrue(tab.getSearchBarWidth() == defaults.getSearchBarWidth(), "Wrong search bar width");
+        helper.assertTrue(tab.getSlotColor() == defaults.getSlotColor(), "Wrong slot color");
+        helper.assertTrue(tab.getLabelColor() == defaults.getLabelColor(), "Wrong label color");
         helper.succeed();
     }
 
