@@ -1,7 +1,11 @@
 package org.sinytra.connector;
 
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
@@ -19,10 +23,11 @@ import org.sinytra.connector.util.ConnectorUtil;
 
 public class ConnectorEarlyLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
-    // A list of modids that use the connector language provider
+
     private static final Set<String> CONNECTOR_MODIDS = new HashSet<>();
     private static final List<IModInfo> CONNECTOR_MODS = new ArrayList<>();
-    private static final List<Path> CONNECTOR_MOD_PATHS = new ArrayList<>();
+    private static final Set<Path> CONNECTOR_MOD_PATHS = new HashSet<>();
+
     // If we encounter an exception during setup/load, we store it here and throw it later during FML mod loading,
     // so that it is propagated to the forge error screen.
     private static final List<ModLoadingIssue> LOADING_EXCEPTIONS = new ArrayList<>();
@@ -106,7 +111,6 @@ public class ConnectorEarlyLoader {
      *
      * @see #CONNECTOR_MODIDS
      */
-    @SuppressWarnings("unused")
     public static void init() {
         if (hasEncounteredException()) {
             LOGGER.error("Skipping early mod setup due to previous error");
@@ -134,7 +138,6 @@ public class ConnectorEarlyLoader {
 
     public static void setup() {
         try {
-            // Setup fabric loader
             FabricLoaderImpl.INSTANCE.setup();
         } catch (Throwable t) {
             LOGGER.error("Encountered an error during fabric loader setup", t);
@@ -143,10 +146,17 @@ public class ConnectorEarlyLoader {
     }
 
     public static void preLaunch() {
+        if (hasEncounteredException()) {
+            return;
+        }
+
         LOGGER.debug("Running prelaunch entrypoint");
         ProgressMeter progress = StartupNotificationManager.prependProgressBar("[Connector] PreLaunch", 0);
         try {
-            // Invoke prelaunch entrypoint
+            // Initialize Mixin plugins on an unrelated class first. A plugin may load a class
+            // being transformed by a preLaunch entrypoint, which would define that class twice.
+            Class.forName("org.sinytra.connector.mod.DummyTarget", false,
+                    Thread.currentThread().getContextClassLoader());
             FabricLoader.getInstance().invokeEntrypoints("preLaunch", PreLaunchEntrypoint.class,
                     PreLaunchEntrypoint::onPreLaunch);
         } catch (Throwable t) {
