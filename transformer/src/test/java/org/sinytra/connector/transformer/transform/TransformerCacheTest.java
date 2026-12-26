@@ -34,4 +34,16 @@ class TransformerCacheTest {
         Files.delete(output);
         assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
     }
+
+    @Test
+    void interruptedRewriteDoesNotReuseTheLastChecksum() throws IOException {
+        Path input = Files.writeString(directory.resolve("input.jar"), "success");
+        Path output = directory.resolve("output.jar");
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "server");
+
+        Files.delete(output);
+        assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
+        Files.writeString(output, "partial");
+        assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
+    }
 }

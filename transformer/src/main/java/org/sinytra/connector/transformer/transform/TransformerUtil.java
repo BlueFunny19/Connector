@@ -1,9 +1,6 @@
 package org.sinytra.connector.transformer.transform;
 
-import com.google.common.hash.Hashing;
-import cpw.mods.modlauncher.api.ServiceRunner;
-import org.jetbrains.annotations.Nullable;
-import sun.misc.Unsafe;
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -11,7 +8,11 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import com.google.common.hash.Hashing;
+import com.google.common.io.MoreFiles;
+import cpw.mods.modlauncher.api.ServiceRunner;
+import org.jetbrains.annotations.Nullable;
+import sun.misc.Unsafe;
 
 public final class TransformerUtil {
     public static final Unsafe UNSAFE = uncheck(() -> {
@@ -20,45 +21,37 @@ public final class TransformerUtil {
         return (Unsafe) theUnsafe.get(null);
     });
     public static final String FABRIC_MOD_JSON = "fabric.mod.json";
+    public static final String METADATA_MARKER = "connector:active";
+    public static final String MODS_TOML = "META-INF/neoforge.mods.toml";
     public static final String AT_PATH = "META-INF/accesstransformer.cfg";
     public static final long ZIP_TIME = 318211200000L;
 
-    private static final boolean CACHE_ENABLED;
-
-    static {
-        String prop = System.getProperty("connector.cache.enabled");
-        CACHE_ENABLED = prop == null || prop.equals("true");
-    }
+    private static final boolean CACHE_ENABLED = Boolean.parseBoolean(
+            System.getProperty("connector.cache.enabled", "true"));
 
     public static CacheFile getCached(@Nullable Path input, Path output, String cacheVersion) {
-        if (CACHE_ENABLED) {
-            Path inputCache = output.getParent().resolve(output.getFileName() + ".input");
-            try {
-                String hash = cacheVersion;
-                if (input != null) {
-                    byte[] bytes = Files.readAllBytes(input);
-                    hash += "," + Hashing.sha256().hashBytes(bytes);
-                }
-
-                if (Files.exists(inputCache)) {
-                    if (Files.exists(output)) {
-                        String cached = Files.readString(inputCache);
-                        if (cached.equals(hash)) {
-                            return new CacheFile(inputCache, hash, true);
-                        } else {
-                            Files.delete(output);
-                            Files.delete(inputCache);
-                        }
-                    }
-                } else {
-                    Files.deleteIfExists(output);
-                }
-                return new CacheFile(inputCache, hash, false);
-            } catch (Throwable t) {
-                throw new RuntimeException(t);
+        Path inputCache = output.resolveSibling(output.getFileName() + ".input");
+        try {
+            if (!CACHE_ENABLED) {
+                Files.deleteIfExists(inputCache);
+                return new CacheFile(null, null, false);
             }
+
+            String checksum = cacheVersion;
+            if (input != null) {
+                checksum += "," + MoreFiles.asByteSource(input).hash(Hashing.sha256());
+            }
+
+            boolean hit = Files.isRegularFile(output) && Files.isRegularFile(inputCache)
+                    && checksum.equals(Files.readString(inputCache));
+            if (!hit) {
+                // A failed retry must never leave new output paired with an old, valid checksum.
+                Files.deleteIfExists(inputCache);
+            }
+            return new CacheFile(inputCache, checksum, hit);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
-        return new CacheFile(null, null, false);
     }
 
     public static void cache(@Nullable Path input, Path output, ServiceRunner action, String cacheVersion) {
