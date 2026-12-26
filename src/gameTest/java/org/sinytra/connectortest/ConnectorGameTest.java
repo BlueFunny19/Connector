@@ -93,6 +93,8 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         var child = loader.getModContainer("connector-test-child").orElseThrow();
 
         helper.assertTrue(parent.getOrigin().getKind() == ModOrigin.Kind.PATH, "Wrong root origin");
+        helper.assertTrue(child.getMetadata().getVersion().getFriendlyString().equals("1.0.0"),
+                "The newer nested copy should replace the older top-level mod");
         helper.assertTrue(parent.getContainedMods().contains(child), "Missing Fabric child");
         helper.assertTrue(child.getContainingMod().orElseThrow() == parent, "Incorrect Fabric parent");
         helper.assertTrue(child.getOrigin().getParentSubLocation().equals("META-INF/jars/fabric-child.jar"),

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "connector-test-child",
+  "version": "0.9.0",
+  "jars": [
+    {"file": "META-INF/jars/native-child.jar"}
+  ]
+}

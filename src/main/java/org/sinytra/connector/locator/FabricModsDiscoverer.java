@@ -6,7 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -23,6 +23,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.ModOriginImpl;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import net.neoforged.fml.loading.ClasspathLocatorUtils;
@@ -42,9 +43,18 @@ final class FabricModsDiscoverer {
     private static final String ADDITIONAL_MODS_PROPERTY = "connector.additionalModLocations";
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    record Source(Path path, ModOrigin origin, int depth) {
+    record Source(Path path, ModOrigin origin, int depth, @Nullable Path parentPath) {
         boolean nested() {
-            return depth > 0;
+            return parentPath != null;
+        }
+
+        boolean hasActiveParent(Map<String, Candidate> selected) {
+            if (!nested()) {
+                return true;
+            }
+
+            var parent = selected.get(origin.getParentModId());
+            return parent != null && parent.source().path().equals(parentPath);
         }
     }
 
@@ -61,53 +71,78 @@ final class FabricModsDiscoverer {
     }
 
     static Result scan(Set<String> loadedIds, Path directory) throws IOException {
-        var pending = new ArrayDeque<Source>();
+        List<Source> pending = new ArrayList<>();
         for (Path path : findSources()) {
-            pending.add(new Source(path, new ModOriginImpl(List.of(path)), 0));
+            pending.add(new Source(path, new ModOriginImpl(List.of(path)), 0, null));
         }
 
         var environment = FabricLoader.getInstance().getEnvironmentType();
-        Set<Path> seen = new HashSet<>();
+        List<Candidate> candidates = new ArrayList<>();
+        Set<Path> expanded = new HashSet<>();
         Map<String, Candidate> mods = new LinkedHashMap<>();
         Map<Source, ModJarMetadata> nativeJars = new LinkedHashMap<>();
 
-        // Visit the shallowest copy first when several parents bundle the same artifact.
         while (!pending.isEmpty()) {
-            Source source = pending.removeFirst();
-            Path path = source.path();
-            if (!seen.add(path)) {
-                continue;
-            }
-
-            ModJarMetadata type = ModJarMetadata.read(path);
-            if (!type.fabric()) {
-                if (source.nested()) {
-                    nativeJars.put(source, type);
+            for (var source : pending) {
+                Path path = source.path();
+                ModJarMetadata type = ModJarMetadata.read(path);
+                if (!type.fabric()) {
+                    if (source.nested()) {
+                        nativeJars.put(source, type);
+                    }
+                    continue;
                 }
-                continue;
+
+                if (!source.nested()) {
+                    ConnectorEarlyLoader.addConnectorModPath(path);
+                }
+
+                var metadata = FabricJarReader.readMetadata(path, DependencyResolver.VERSION_OVERRIDES,
+                        DependencyResolver.DEPENDENCY_OVERRIDES.get());
+                var candidate = new Candidate(source, metadata);
+                String id = candidate.id();
+                if (!metadata.loadsInEnvironment(environment) || ConnectorUtil.DISABLED_MODS.contains(id)
+                        || loadedIds.contains(id)) {
+                    LOGGER.debug(SCAN, "Skipping Fabric mod {} in {}", id, path);
+                    continue;
+                }
+
+                candidates.add(candidate);
             }
 
-            if (!source.nested()) {
-                ConnectorEarlyLoader.addConnectorModPath(path);
-            }
+            // Select the parent before expanding it. Otherwise children of an older copy could
+            // be attached to a newer copy that never declared them.
+            selectCandidates(candidates, mods);
+            var next = new ArrayList<Source>();
+            for (var candidate : mods.values()) {
+                var source = candidate.source();
+                if (!expanded.add(source.path())) {
+                    continue;
+                }
 
-            var metadata = FabricJarReader.readMetadata(path, DependencyResolver.VERSION_OVERRIDES,
-                    DependencyResolver.DEPENDENCY_OVERRIDES.get());
-            var candidate = new Candidate(source, metadata);
-            String id = candidate.id();
-            if (!metadata.loadsInEnvironment(environment) || ConnectorUtil.DISABLED_MODS.contains(id)
-                    || loadedIds.contains(id)) {
-                LOGGER.debug(SCAN, "Skipping Fabric mod {} in {}", id, path);
-                continue;
+                var children = NestedJars.extractDeclared(source.path(), candidate.metadata().getJars(), directory);
+                children.forEach((entry, path) -> next.add(new Source(path,
+                        new ModOriginImpl(candidate.id(), entry), source.depth() + 1, source.path())));
             }
-
-            mods.merge(id, candidate, FabricModsDiscoverer::prefer);
-            var children = NestedJars.extractDeclared(path, metadata.getJars(), directory);
-            children.forEach((entry, child) -> pending.add(
-                    new Source(child, new ModOriginImpl(id, entry), source.depth() + 1)));
+            pending = next;
         }
 
+        // The same native library can be bundled by several parents. Register it once, after
+        // the owner is known, so a superseded copy cannot hide the surviving one.
+        Set<Path> registered = new HashSet<>();
+        nativeJars.keySet().removeIf(source -> !source.hasActiveParent(mods) || !registered.add(source.path()));
         return new Result(mods.values(), nativeJars);
+    }
+
+    private static void selectCandidates(List<Candidate> candidates, Map<String, Candidate> selected) {
+        // A nested upgrade can replace a parent from an earlier level. Reconsider other
+        // providers of its children before reading any more nested jars.
+        do {
+            selected.clear();
+            for (var candidate : candidates) {
+                selected.merge(candidate.id(), candidate, FabricModsDiscoverer::prefer);
+            }
+        } while (candidates.removeIf(candidate -> !candidate.source().hasActiveParent(selected)));
     }
 
     private static Candidate prefer(Candidate first, Candidate second) {

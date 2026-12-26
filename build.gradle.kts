@@ -54,6 +54,16 @@ val nativeTestChild by tasks.registering(Jar::class) {
     destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
 }
 
+// The nested Fabric child is newer. A shared native dependency must keep the surviving parent.
+val olderTestChild by tasks.registering(Jar::class) {
+    from("src/gameTest/fixtures/older")
+    into("META-INF/jars") {
+        from(nativeTestChild)
+    }
+    archiveFileName.set("older-child.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("test-mods"))
+}
+
 val gameTestJar by tasks.registering(Jar::class) {
     from(gameTest.output) {
         exclude("org/sinytra/connectortest/NestedMarker.class")
@@ -171,8 +181,10 @@ neoForge {
             systemProperty("connector.logging.markers", "MIXINPATCH")
             systemProperty("connector.cache.enabled", "false")
             // Use the real Fabric discovery path instead of putting the fixture on the mod classpath.
-            val fixture = gameTestJar.get().archiveFile.get().asFile
-            systemProperty("connector.additionalModLocations", fixture.absolutePath)
+            val fixtures = listOf(olderTestChild, gameTestJar).joinToString(",") {
+                it.get().archiveFile.get().asFile.absolutePath
+            }
+            systemProperty("connector.additionalModLocations", fixtures)
         }
     }
 
@@ -291,7 +303,7 @@ tasks {
         dependsOn(jar, shade)
     }
     named("runGameTestServer") {
-        dependsOn(gameTestJar)
+        dependsOn(olderTestChild, gameTestJar)
         doFirst {
             val directory = gameTestDirectory.get().asFile
             directory.mkdirs()
