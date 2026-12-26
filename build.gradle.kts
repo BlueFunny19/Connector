@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.mod.publish)
     alias(libs.plugins.gradleutils)
     alias(libs.plugins.wiki.toolkit)
+    alias(libs.plugins.spotless)
 }
 
 val versionConnector: String by project
@@ -38,6 +39,21 @@ val mod: SourceSet by sourceSets.creating
 val shade: Configuration by configurations.creating
 
 allprojects {
+    apply(plugin = "com.diffplug.spotless")
+
+    spotless {
+        // Keep integration diffs local to the files changed since the upstream fork point.
+        ratchetFrom("5a2f668ad492c1586c279a197423f5a1d1a16509")
+        java {
+            target("src/**/*.java")
+            eclipse("4.35").configFile(rootProject.file("codeformat/eclipse.xml"))
+            importOrderFile(rootProject.file("codeformat/connector.importorder"))
+            removeUnusedImports()
+            trimTrailingWhitespace()
+            endWithNewline()
+        }
+    }
+
     plugins.withType<JavaPlugin> {
         java {
             toolchain.languageVersion.set(JavaLanguageVersion.of(21))
@@ -51,6 +67,16 @@ allprojects {
         tasks.withType<AbstractArchiveTask>().configureEach {
             isPreserveFileTimestamps = false
             isReproducibleFileOrder = true
+        }
+
+        dependencies {
+            testImplementation(platform(rootProject.libs.junit.bom))
+            testImplementation(rootProject.libs.junit.jupiter)
+            testRuntimeOnly(rootProject.libs.junit.launcher)
+        }
+
+        tasks.withType<Test>().configureEach {
+            useJUnitPlatform()
         }
     }
 }
@@ -148,6 +174,7 @@ dependencies {
     "modImplementation"(forgifiedFabricApi)
 
     "modCompileOnly"(sourceSets.main.get().output)
+    testImplementation(libs.gson)
 }
 
 val modJar: Jar by tasks.creating(Jar::class) {
@@ -203,6 +230,12 @@ val fullJar by tasks.registering(ShadowJar::class) {
 }
 
 tasks {
+    test {
+        val distribution = fullJar.flatMap { it.archiveFile }
+        inputs.file(distribution)
+        systemProperty("connector.distribution", distribution.get().asFile.absolutePath)
+    }
+
     jar {
         manifest {
             attributes(

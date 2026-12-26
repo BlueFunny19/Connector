@@ -16,6 +16,9 @@ shadow = "9.3.1"
 mod-publish = "2.1.1"
 gradleutils = "5.1.0"
 wiki-toolkit = "0.4.1"
+spotless = "8.1.0"
+junit = "5.12.2"
+gson = "2.10.1"
 
 log4j = "2.24.3"
 annotations = "24.0.1"
@@ -43,6 +46,10 @@ securejarhandler = { module = "cpw.mods:securejarhandler", version.ref = "secure
 mixin = { module = "net.fabricmc:sponge-mixin", version.ref = "mixin" }
 picocli-cli = { module = "info.picocli:picocli", version.ref = "picocli" }
 picocli-codegen = { module = "info.picocli:picocli-codegen", version.ref = "picocli" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 
 [plugins]
 moddev = { id = "net.neoforged.moddev", version.ref = "moddev" }
@@ -50,3 +57,4 @@ shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
 mod-publish = { id = "me.modmuss50.mod-publish-plugin", version.ref = "mod-publish" }
 gradleutils = { id = "net.neoforged.gradleutils", version.ref = "gradleutils" }
 wiki-toolkit = { id = "org.moddedmc.wiki.toolkit", version.ref = "wiki-toolkit" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

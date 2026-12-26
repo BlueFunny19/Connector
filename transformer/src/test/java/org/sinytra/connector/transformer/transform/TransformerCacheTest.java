@@ -1,0 +1,35 @@
+package org.sinytra.connector.transformer.transform;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class TransformerCacheTest {
+    @TempDir
+    Path directory;
+
+    @Test
+    void onlyReusesCompleteOutputForTheSameInputAndVersion() throws IOException {
+        Path input = Files.writeString(directory.resolve("input.jar"), "first");
+        Path output = directory.resolve("output.jar");
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "client");
+
+        assertTrue(TransformerUtil.getCached(input, output, "client").isUpToDate());
+        assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
+
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "server");
+        Files.writeString(input, "second");
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "server");
+
+        assertEquals("second", Files.readString(output));
+        Files.delete(output);
+        assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
+    }
+}
