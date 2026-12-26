@@ -4,13 +4,14 @@
   "version": "1.0.0",
   "name": "Connector Game Tests",
   "entrypoints": {
+    "preLaunch": ["org.sinytra.connectortest.PreLaunchCheck"],
     "main": ["org.sinytra.connectortest.ConnectorGameTest"],
     "server": ["org.sinytra.connectortest.ConnectorGameTest"]
   },
   "mixins": ["connector-test.mixins.json"],
   "depends": {
-    "fabricloader": ">=0.16",
-    "fabric-api": "*",
+    "fabricloader": ">=0.19.5",
+    "fabric-api": ">=0.116.99+1.21.1",
     "minecraft": "1.21.1"
   }
 }

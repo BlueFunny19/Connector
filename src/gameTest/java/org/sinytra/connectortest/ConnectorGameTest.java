@@ -4,6 +4,7 @@ import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.impl.FabricLoaderImpl;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,8 +21,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforgespi.locating.ForgeFeature;
 
 import org.sinytra.connectortest.mixin.FlowerPotAccessor;
 
@@ -34,6 +38,9 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
 
     @Override
     public void onInitialize() {
+        if (!Boolean.TRUE.equals(FabricLoader.getInstance().getObjectShare().get("connector_test:prelaunch"))) {
+            throw new IllegalStateException("Fabric main ran before preLaunch");
+        }
         commonCalls++;
         ServerLifecycleEvents.SERVER_STARTED.register(server -> startedServer = server);
     }
@@ -48,6 +55,36 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(commonCalls == 1, "Expected exactly one Fabric main entrypoint call");
         helper.assertTrue(serverCalls == 1, "Expected exactly one dedicated server entrypoint call");
         helper.assertTrue(startedServer == helper.getLevel().getServer(), "Missing Fabric server lifecycle event");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void loaderMetadata(GameTestHelper helper) {
+        var loader = FabricLoaderImpl.INSTANCE;
+        loader.setup();
+        var mod = loader.getModContainer("connector_test").orElseThrow();
+        var metadata = mod.getMetadata();
+        helper.assertTrue(metadata.getCustomValue("connector:active").getAsBoolean(), "Missing Connector marker");
+        helper.assertTrue(mod.findPath("fabric.mod.json").isPresent(), "Missing Fabric metadata resource");
+        helper.assertTrue(metadata.getDependencies().stream().anyMatch(dep -> dep.getModId().equals("fabricloader")),
+                "The Fabric Loader version requirement was dropped");
+
+        var owner = ModList.get().getModContainerById("connector_test").orElseThrow().getModInfo();
+        var requirement = new ForgeFeature.Bound("fabricLoader", "[0.19.5,)", owner);
+        helper.assertTrue(ForgeFeature.testFeature(Dist.DEDICATED_SERVER, requirement),
+                "Missing Fabric Loader feature");
+        helper.assertTrue(loader.getEntrypointContainers("main", ModInitializer.class).stream()
+                .filter(entry -> entry.getProvider() == mod)
+                .count() == 1, "Repeated setup duplicated the Fabric entrypoint");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void isolatedLaunchArguments(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        String[] arguments = loader.getLaunchArguments(false);
+        helper.assertTrue(arguments != loader.getLaunchArguments(false), "Launch arguments were shared");
+        helper.assertTrue(arguments != loader.getLaunchArguments(true), "Sanitization reused the original array");
         helper.succeed();
     }
 
