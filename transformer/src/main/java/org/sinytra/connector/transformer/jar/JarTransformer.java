@@ -75,8 +75,20 @@ public final class JarTransformer {
     }
 
     public TransformableJar cacheTransformableJar(File input) throws IOException {
-        String name = input.getName().split("\\.(?!.*\\.)")[0];
-        Path output = this.environment.createCachedJarPath(name);
+        return cacheTransformableJar(input, "");
+    }
+
+    public TransformableJar cacheNestedJar(Path input) throws IOException {
+        // NestedJars stores each artifact under its digest, independent of the containing mod.
+        String digest = input.getParent().getFileName().toString();
+        return cacheTransformableJar(input.toFile(), digest.substring(0, 12) + "-");
+    }
+
+    private TransformableJar cacheTransformableJar(File input, String prefix) throws IOException {
+        String name = input.getName();
+        int extension = name.lastIndexOf('.');
+        String stem = extension < 0 ? name : name.substring(0, extension);
+        Path output = this.environment.createCachedJarPath(prefix + stem);
 
         FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment);
         FabricModPath path = new FabricModPath(output, metadata);

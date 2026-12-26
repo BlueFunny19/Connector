@@ -1,39 +1,41 @@
 package org.sinytra.connector.transformer.runner.discovery;
 
-import cpw.mods.jarhandling.SecureJar;
-
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.jar.JarFile;
 
-public class ProbeModDiscoverer {
+import org.sinytra.connector.transformer.jar.NestedJars;
 
-    public static List<Path> resolveClassPath(List<Path> paths) {
-        return paths.stream()
-            .flatMap(path -> Stream.concat(
-                Stream.of(path),
-                resolveNestedJars(path).stream()
-            ))
-            .toList();
+public final class ProbeModDiscoverer {
+    private ProbeModDiscoverer() {
     }
 
-    private static List<Path> resolveNestedJars(Path path) {
-        try {
-            SecureJar jar = SecureJar.from(path);
-            Path nestedJarDir = jar.getPath("META-INF", "jars");
-            if (!Files.exists(nestedJarDir)) {
-                return List.of();
+    public static List<Path> resolveClassPath(List<Path> paths, Path directory) throws IOException {
+        var pending = new ArrayDeque<>(paths);
+        var resolved = new LinkedHashSet<Path>();
+
+        while (!pending.isEmpty()) {
+            Path path = pending.removeFirst();
+            if (!resolved.add(path) || Files.isDirectory(path)) {
+                continue;
             }
-            return Files.walk(nestedJarDir)
-                .filter(p -> p.getFileName().toString().endsWith(".jar"))
-                .flatMap(p -> Stream.concat(
-                    Stream.of(p),
-                    resolveNestedJars(p).stream()
-                ))
-                .toList();
-        } catch (Throwable t) {
-            throw new RuntimeException(t);
+
+            try (var jar = new JarFile(path.toFile(), false)) {
+                var entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    var entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (name.endsWith(".jar")
+                            && (name.startsWith("META-INF/jarjar/") || name.startsWith("META-INF/jars/"))) {
+                        pending.add(NestedJars.extract(jar, entry, directory));
+                    }
+                }
+            }
         }
+        return List.copyOf(resolved);
     }
 }

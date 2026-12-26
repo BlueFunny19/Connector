@@ -61,9 +61,11 @@ dependencies {
     implementation(libs.fml) {
         isTransitive = false
     }
+    implementation(libs.nightconfig)
     implementation(libs.securejarhandler)
     implementation(libs.mixin)
 
+    testImplementation(runner.output)
     "runnerImplementation"(sourceSets.main.get().output)
     "runnerImplementation"(libs.picocli.cli)
     shade(libs.picocli.cli)

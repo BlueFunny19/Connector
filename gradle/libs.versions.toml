@@ -24,12 +24,14 @@ annotations = "24.0.1"
 mojang-logging = "1.2.7"
 modlauncher = "11.0.5"
 fml = "4.0.45"
+nightconfig = "3.8.3"
 securejarhandler = "3.0.8"
 mixin = "0.16.4+mixin.0.8.7"
 picocli = "4.7.7"
 
 [libraries]
 fml = { module = "net.neoforged.fancymodloader:loader", version.ref = "fml" }
+nightconfig = { module = "com.electronwill.night-config:toml", version.ref = "nightconfig" }
 adapter-core = { module = "org.sinytra.adapter:core", version.ref = "adapter-core" }
 classtweaker = { module = "net.fabricmc:class-tweaker", version.ref = "classtweaker" }
 auto-renaming-tool = { module = "org.sinytra:AutoRenamingTool", version.ref = "auto-renaming-tool" }

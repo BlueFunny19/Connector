@@ -110,7 +110,7 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
 
     @Override
     public String getJarCacheVersion() {
-        return "1.0";
+        return java.util.Objects.requireNonNullElse(getClass().getPackage().getImplementationVersion(), "dev");
     }
 
     private static class DummyProgressMeter implements TransformProgressMeter {
