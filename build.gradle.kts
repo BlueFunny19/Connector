@@ -39,7 +39,7 @@ val mod: SourceSet by sourceSets.creating
 val gameTest: SourceSet by sourceSets.creating
 val shade: Configuration by configurations.creating
 
-fun testFixture(name: String, directory: String, vararg children: TaskProvider<Jar>) =
+fun testFixture(name: String, directory: String = name, vararg children: TaskProvider<Jar>) =
     tasks.register<Jar>(name + "Fixture") {
         from("src/gameTest/fixtures/$directory")
         if (children.isNotEmpty()) {
@@ -62,14 +62,11 @@ val nativeTestChild = testFixture("native-child", "neoforge")
 
 // The upgraded Fabric child drops its copy of the bundle. The previous bundle and its
 // children must become available again without overriding the newer native provider.
-val newerBundle = testFixture("new-bundle", "new-bundle")
+val newerBundle = testFixture("new-bundle")
+val testLeaf = testFixture("leaf")
 val olderTestChild = testFixture("older-child", "older", nativeTestChild, newerBundle)
-val testBundle = testFixture(
-    "bundle", "bundle",
-    testFixture("leaf", "leaf"),
-    testFixture("client", "client"),
-    testFixture("native-older", "native-older")
-)
+val replacedParent = testFixture("replaced", "replaced", newerBundle, testLeaf)
+val testBundle = testFixture("bundle", "bundle", testLeaf, testFixture("client"), testFixture("native-older"))
 
 val gameTestJar by tasks.registering(Jar::class) {
     from(gameTest.output) {
@@ -186,7 +183,7 @@ neoForge {
             systemProperty("connector.logging.markers", "MIXINPATCH")
             systemProperty("connector.cache.enabled", "false")
             // Use the real Fabric discovery path instead of putting the fixture on the mod classpath.
-            val fixtures = listOf(olderTestChild, testBundle, gameTestJar).joinToString(",") {
+            val fixtures = listOf(olderTestChild, replacedParent, testBundle, gameTestJar).joinToString(",") {
                 it.get().archiveFile.get().asFile.absolutePath
             }
             systemProperty("connector.additionalModLocations", fixtures)
@@ -308,7 +305,7 @@ tasks {
         dependsOn(jar, shade)
     }
     named("runGameTestServer") {
-        dependsOn(olderTestChild, testBundle, gameTestJar)
+        dependsOn(olderTestChild, replacedParent, testBundle, gameTestJar)
         doFirst {
             val directory = gameTestDirectory.get().asFile
             directory.mkdirs()

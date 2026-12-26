@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -23,7 +22,6 @@ import cpw.mods.jarhandling.SecureJar;
 import cpw.mods.modlauncher.Launcher;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
 import net.fabricmc.loader.api.metadata.ModOrigin;
-import net.fabricmc.loader.impl.FMLModMetadata;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.slf4j.Logger;
@@ -117,14 +115,16 @@ public class ConnectorLocator implements IDependencyLocator {
             files.add(file);
         }
 
-        Set<String> nativeIds = nativeIds(files);
-        var scan = FabricModsDiscoverer.scan(nativeIds, ConnectorUtil.CONNECTOR_FOLDER.resolve("temp"));
-        addNestedLibraries(scan, files, nativeIds, pipeline);
+        var installed = NestedLibraries.providedIds(files);
+        var attributes = ModFileDiscoveryAttributes.DEFAULT.withDependencyLocator(this);
+        FabricModsDiscoverer.Result scan;
+        try (var libraries = new NestedLibraries(pipeline, attributes, installed)) {
+            scan = FabricModsDiscoverer.scan(installed, ConnectorUtil.CONNECTOR_FOLDER.resolve("temp"), libraries);
+            libraries.register(files);
+        }
 
-        var candidates = scan.mods().stream()
-                .filter(candidate -> !nativeIds.contains(candidate.id()))
-                .toList();
-        Set<String> knownMods = new HashSet<>(nativeIds);
+        var candidates = scan.mods();
+        Set<String> knownMods = NestedLibraries.providedIds(files);
         for (var candidate : candidates) {
             knownMods.add(candidate.id());
             knownMods.add(candidate.metadata().getId());
@@ -190,82 +190,6 @@ public class ConnectorLocator implements IDependencyLocator {
         Path generated = environment.getGeneratedJarPath();
         if (!transformed.isEmpty() && Files.isRegularFile(generated)) {
             pipeline.addPath(generated, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
-        }
-    }
-
-    private static Set<String> nativeIds(Collection<IModFile> files) {
-        var ids = new HashSet<String>();
-        for (var file : files) {
-            for (var mod : file.getModInfos()) {
-                ids.add(mod.getModId());
-                for (String alias : FMLModMetadata.getProviderAliases(mod)) {
-                    ids.add(alias);
-                    ids.add(FabricMetadataTransformer.normalizeModId(alias));
-                }
-            }
-        }
-        return ids;
-    }
-
-    private void addNestedLibraries(FabricModsDiscoverer.Result scan, List<IModFile> files, Set<String> nativeIds,
-            IDiscoveryPipeline pipeline) throws IOException {
-        var attributes = ModFileDiscoveryAttributes.DEFAULT.withDependencyLocator(this);
-        Map<String, NestedMod> selected = new LinkedHashMap<>();
-
-        for (var entry : scan.nativeJars().entrySet()) {
-            var source = entry.getKey();
-            Path path = source.path();
-            if (!entry.getValue().neoForge()) {
-                var library = IModFile.create(SecureJar.from(path), JarModsDotTomlModFileReader::manifestParser,
-                        IModFile.Type.GAMELIBRARY, attributes);
-                if (pipeline.addModFile(library)) {
-                    files.add(library);
-                }
-                continue;
-            }
-
-            // Use FML's resolved version, including manifest substitutions. Like FML, select
-            // multi-mod jars as a unit using their first mod ID, never a provided Fabric alias.
-            var file = pipeline.readModFile(JarContents.of(path), attributes);
-            if (file == null) {
-                throw new IOException("No NeoForge reader recognized nested mod " + path);
-            }
-            if (file.getModInfos().isEmpty()) {
-                if (pipeline.addModFile(file)) {
-                    files.add(file);
-                }
-                continue;
-            }
-
-            String id = file.getModInfos().getFirst().getModId();
-            var existing = selected.get(id);
-            var candidate = new NestedMod(file, source);
-            if (nativeIds.contains(id) || existing != null && !candidate.preferredTo(existing)) {
-                file.getSecureJar().close();
-                continue;
-            }
-
-            if (existing != null) {
-                existing.file().getSecureJar().close();
-            }
-            selected.put(id, candidate);
-        }
-
-        for (var mod : selected.values()) {
-            if (pipeline.addModFile(mod.file())) {
-                FabricLoaderImpl.INSTANCE.registerModOrigin(mod.file(), mod.source().origin());
-                files.add(mod.file());
-                nativeIds.addAll(nativeIds(List.of(mod.file())));
-            }
-        }
-    }
-
-    private record NestedMod(IModFile file, FabricModsDiscoverer.Source source) {
-        boolean preferredTo(NestedMod other) {
-            var version = file.getModInfos().getFirst().getVersion();
-            var previous = other.file().getModInfos().getFirst().getVersion();
-            int order = version.compareTo(previous);
-            return order > 0 || order == 0 && source.depth() < other.source().depth();
         }
     }
 

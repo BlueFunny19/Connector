@@ -123,6 +123,7 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         var parent = loader.getModContainer("connector_test").orElseThrow();
         var child = loader.getModContainer("connector_test_native").orElseThrow();
 
+        helper.assertTrue(child.getContainedMods().isEmpty(), "Inherited children from the replaced Fabric mod");
         helper.assertTrue(loader.getModContainer("native-provider").orElseThrow() == child, "Lost fabric:provides");
         helper.assertTrue(loader.getModContainer("legacy-provider").orElseThrow() == child, "Lost legacy provides");
         helper.assertTrue(parent.getContainedMods().contains(child), "Missing native child");

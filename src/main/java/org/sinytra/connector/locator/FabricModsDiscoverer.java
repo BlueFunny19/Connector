@@ -64,13 +64,13 @@ final class FabricModsDiscoverer {
         }
     }
 
-    record Result(Collection<Candidate> mods, List<Candidate> disabled, Map<Source, ModJarMetadata> nativeJars) {
+    record Result(Collection<Candidate> mods, List<Candidate> disabled) {
     }
 
     private FabricModsDiscoverer() {
     }
 
-    static Result scan(Set<String> loadedIds, Path directory) throws IOException {
+    static Result scan(Set<String> loadedIds, Path directory, NestedLibraries libraries) throws IOException {
         List<Source> pending = new ArrayList<>();
         for (Path path : findSources()) {
             pending.add(new Source(path, new ModOriginImpl(List.of(path)), 0, null));
@@ -81,7 +81,6 @@ final class FabricModsDiscoverer {
         List<Candidate> disabled = new ArrayList<>();
         Set<Path> expanded = new HashSet<>();
         Map<String, Candidate> mods = new LinkedHashMap<>();
-        Map<Source, ModJarMetadata> nativeJars = new LinkedHashMap<>();
 
         while (!pending.isEmpty()) {
             for (var source : pending) {
@@ -89,7 +88,7 @@ final class FabricModsDiscoverer {
                 ModJarMetadata type = ModJarMetadata.read(path);
                 if (!type.fabric()) {
                     if (source.nested()) {
-                        nativeJars.put(source, type);
+                        libraries.add(source, type);
                     }
                     continue;
                 }
@@ -118,7 +117,7 @@ final class FabricModsDiscoverer {
 
             // Select the parent before expanding it. Otherwise children of an older copy could
             // be attached to a newer copy that never declared them.
-            selectCandidates(candidates, mods);
+            selectCandidates(candidates, mods, libraries);
             var next = new ArrayList<Source>();
             for (var candidate : mods.values()) {
                 var source = candidate.source();
@@ -133,23 +132,26 @@ final class FabricModsDiscoverer {
             pending = next;
         }
 
-        // The same native library can be bundled by several parents. Register it once, after
-        // the owner is known, so a superseded copy cannot hide the surviving one.
-        Set<Path> registered = new HashSet<>();
-        nativeJars.keySet().removeIf(source -> !source.hasActiveParent(mods) || !registered.add(source.path()));
         disabled.removeIf(candidate -> !candidate.source().hasActiveParent(mods));
-        return new Result(mods.values(), disabled, nativeJars);
+        return new Result(mods.values(), disabled);
     }
 
-    private static void selectCandidates(Map<String, List<Candidate>> candidates, Map<String, Candidate> selected)
+    private static void selectCandidates(Map<String, List<Candidate>> candidates, Map<String, Candidate> selected,
+            NestedLibraries libraries)
             throws IOException {
         // A nested upgrade can remove another upgrade and bring its previous parent back.
         // Keep the children of every expanded copy until their owners have settled.
         Set<Map<String, Candidate>> seen = new HashSet<>();
         while (seen.add(Map.copyOf(selected))) {
+            Set<String> nativeIds = libraries.select(selected);
             boolean changed = false;
             for (var entry : candidates.entrySet()) {
                 String id = entry.getKey();
+                if (nativeIds.contains(id)) {
+                    changed |= selected.remove(id) != null;
+                    continue;
+                }
+
                 var winner = entry.getValue().stream()
                         .filter(candidate -> candidate.source().hasActiveParent(selected))
                         .reduce(FabricModsDiscoverer::prefer)
