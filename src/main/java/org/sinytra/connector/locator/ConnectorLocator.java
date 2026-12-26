@@ -1,7 +1,6 @@
 package org.sinytra.connector.locator;
 
 import java.io.IOException;
-import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.jar.Attributes;
 import java.util.stream.Collectors;
 
 import com.mojang.logging.LogUtils;
@@ -139,6 +139,7 @@ public class ConnectorLocator implements IDependencyLocator {
         Map<String, TransformableJar> jars = new LinkedHashMap<>();
         Map<String, ModOrigin> origins = new HashMap<>();
         Set<IModFile> superseded = new HashSet<>();
+        Set<Path> pluginLibraries = new HashSet<>();
         Set<String> bootModules = bootModules();
 
         for (var candidate : candidates) {
@@ -147,7 +148,7 @@ public class ConnectorLocator implements IDependencyLocator {
             if (jar.modPath().metadata().generated() && bootModules.contains(jar.moduleName())) {
                 continue;
             }
-            if (preferInstalledLibrary(jar, files, superseded)) {
+            if (preferInstalledLibrary(jar, files, superseded, pluginLibraries)) {
                 continue;
             }
 
@@ -172,7 +173,7 @@ public class ConnectorLocator implements IDependencyLocator {
         }
 
         var paths = transformed.stream().map(TransformedFabricModPath::output).toList();
-        var safePaths = SplitPackageMerger.mergeSplitPackages(paths, files, superseded);
+        var safePaths = SplitPackageMerger.mergeSplitPackages(paths, files, superseded, pluginLibraries);
         for (var path : safePaths) {
             String id = path.metadata().modMetadata().getId();
             IModFile file = createConnectorModFile(path);
@@ -238,7 +239,7 @@ public class ConnectorLocator implements IDependencyLocator {
     }
 
     private static boolean preferInstalledLibrary(TransformableJar jar, List<IModFile> files,
-            Set<IModFile> superseded) {
+            Set<IModFile> superseded, Set<Path> pluginLibraries) {
         var metadata = jar.modPath().metadata();
         var mod = metadata.modMetadata();
         List<IModFile> matches = files.stream()
@@ -250,31 +251,43 @@ public class ConnectorLocator implements IDependencyLocator {
             return false;
         }
 
-        var version = new DefaultArtifactVersion(mod.getVersion().getFriendlyString());
-        for (var file : matches) {
-            // A plugin library must stay visible before the game module layer is constructed.
-            if (file.getType() == IModFile.Type.LIBRARY) {
-                return true;
-            }
-
-            var existing = file.getSecureJar().moduleDataProvider().descriptor().version()
-                    .map(ModuleDescriptor.Version::toString)
-                    .orElse("0.0");
-            if (new DefaultArtifactVersion(existing).compareTo(version) >= 0) {
-                return true;
-            }
+        // FML 4 uses the manifest version when choosing between libraries with the same module name.
+        String version = metadata.generated()
+                ? metadata.manifestAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION)
+                : mod.getVersion().getFriendlyString();
+        if (version == null) {
+            return true;
         }
 
-        superseded.addAll(matches);
+        var proposed = new DefaultArtifactVersion(version);
+        boolean plugin = false;
+        for (var file : matches) {
+            var manifest = file.getSecureJar().moduleDataProvider().getManifest();
+            String existing = manifest.getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
+            if (existing != null && new DefaultArtifactVersion(existing).compareTo(proposed) >= 0) {
+                return true;
+            }
+            plugin |= file.getType() == IModFile.Type.LIBRARY;
+        }
+
+        if (plugin) {
+            if (!metadata.generated()) {
+                return true;
+            }
+            // Replacing a plugin dependency in the game layer would hide it from its native language loader.
+            pluginLibraries.add(jar.modPath().path());
+        } else {
+            superseded.addAll(matches);
+        }
         return false;
     }
 
     private IModFile createConnectorModFile(SplitPackageMerger.FilteredModPath modPath) {
         var attributes = ModFileDiscoveryAttributes.DEFAULT.withDependencyLocator(this);
         var contents = new JarContentsBuilder().paths(modPath.paths()).pathFilter(modPath.filter()).build();
-        if (modPath.metadata().generated()) {
+        if (modPath.type() != IModFile.Type.MOD) {
             return IModFile.create(SecureJar.from(contents), JarModsDotTomlModFileReader::manifestParser,
-                    IModFile.Type.GAMELIBRARY, attributes);
+                    modPath.type(), attributes);
         }
 
         var module = new ModJarMetadata(contents);
