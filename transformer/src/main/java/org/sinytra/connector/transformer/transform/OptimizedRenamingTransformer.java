@@ -43,17 +43,20 @@ import net.neoforged.art.internal.EnhancedRemapper;
 import net.neoforged.srgutils.IMappingFile;
 
 import org.sinytra.adapter.analysis.flow.DataFlow;
-import org.sinytra.adapter.model.MethodQualifier;
 import org.sinytra.adapter.model.ann.AnnotationHandle;
 import org.sinytra.adapter.model.ann.AnnotationValueHandle;
 import org.sinytra.connector.transformer.jar.IntermediateMapping;
 
 public final class OptimizedRenamingTransformer implements Transformer {
-    private static final String CLASS_DESC_PATTERN = "^L[a-zA-Z0-9/$_]+;$";
-    private static final String FQN_CLASS_NAME_PATTERN = "^(?:[a-zA-Z0-9$_]+\\.)*[a-zA-Z0-9$_]+$";
-    private static final String INTERNAL_CLASS_NAME_PATTERN = "^(?:[a-zA-Z0-9$_]+/)*[a-zA-Z0-9$_]+$";
-    private static final Pattern FIELD_QUALIFIER_PATTERN = Pattern
-            .compile("^(?<owner>L[\\\\\\w/$]+;)?(?<name>\\w+)(?::(?<desc>\\[*[ZCBSIFJD]|\\[*L[a-zA-Z0-9/_$]+;))?$");
+    private static final Pattern CLASS_DESC_PATTERN = Pattern.compile("^L[a-zA-Z0-9/$_]+;$");
+    private static final Pattern FQN_CLASS_NAME_PATTERN = Pattern.compile("^(?:[a-zA-Z0-9$_]+\\.)*[a-zA-Z0-9$_]+$");
+    private static final Pattern INTERNAL_CLASS_NAME_PATTERN = Pattern.compile("^(?:[a-zA-Z0-9$_]+/)*[a-zA-Z0-9$_]+$");
+    private static final String OPTIONAL_OWNER = "(?<owner>L[a-zA-Z0-9/_$]+;)?";
+    private static final String FIELD_TYPE = "\\[*(?:[ZCBSIFJD]|L[a-zA-Z0-9/_$]+;)";
+    private static final Pattern FIELD_QUALIFIER_PATTERN = Pattern.compile(
+            OPTIONAL_OWNER + "(?<name>\\w+)(?::(?<desc>" + FIELD_TYPE + "))?");
+    private static final Pattern METHOD_QUALIFIER_PATTERN = Pattern.compile(
+            OPTIONAL_OWNER + "(?<name>[\\w$<>]*)(?<desc>\\((?:" + FIELD_TYPE + ")*\\)(?:V|" + FIELD_TYPE + "))");
     private static final String ACCESSOR_METHOD_PATTERN = "^.*(Method_|Field_|Comp_).*$";
     private static final Pattern REGEX_DESC_PATTERN = Pattern.compile("^.*(net\\\\/minecraft\\\\/class_\\d{4}).*$");
 
@@ -204,44 +207,49 @@ public final class OptimizedRenamingTransformer implements Transformer {
 
         public Object mapValue(Object value) {
             if (value instanceof String str) {
-                if (str.matches(CLASS_DESC_PATTERN)) {
+                if (CLASS_DESC_PATTERN.matcher(str).matches()) {
                     String mapped = this.flatMappings.map(str.substring(1, str.length() - 1));
                     if (mapped != null) {
                         return 'L' + mapped + ';';
                     }
-                } else if (str.matches(FQN_CLASS_NAME_PATTERN)) {
+                } else if (FQN_CLASS_NAME_PATTERN.matcher(str).matches()) {
                     String mapped = this.flatMappings.map(str.replace('.', '/'));
                     if (mapped != null) {
                         return mapped.replace('/', '.');
                     }
-                } else if (str.matches(INTERNAL_CLASS_NAME_PATTERN)) {
+                } else if (INTERNAL_CLASS_NAME_PATTERN.matcher(str).matches()) {
                     String mapped = this.flatMappings.map(str);
                     if (mapped != null) {
                         return mapped;
                     }
                 }
 
-                MethodQualifier qualifier = MethodQualifier.parse(str).orElse(null);
-                if (qualifier != null && qualifier.desc() != null) {
-                    String owner = qualifier.owner() != null ? this.remapper.mapDesc(qualifier.owner()) : "";
-                    String name = qualifier.name() != null
-                            ? this.flatMappings.mapMethodOrDefault(qualifier.name(), qualifier.desc())
-                            : "";
-                    String desc = this.remapper.mapMethodDesc(qualifier.desc());
-                    return owner + name + desc;
-                } else {
-                    Matcher fieldMatcher = FIELD_QUALIFIER_PATTERN.matcher(str);
-                    if (fieldMatcher.matches()) {
-                        String owner = fieldMatcher.group("owner");
-                        String name = fieldMatcher.group("name");
-                        String desc = fieldMatcher.group("desc");
+                // LDC constants also contain resource IDs like "minecraft:full". Mixin's selector parser
+                // treats the part after the colon as a field descriptor and rejects ordinary IDs.
+                if (str.indexOf('(') >= 0) {
+                    Matcher method = METHOD_QUALIFIER_PATTERN.matcher(str);
+                    if (method.matches()) {
+                        String owner = method.group("owner");
+                        String desc = method.group("desc");
+                        String mappedOwner = owner == null ? "" : this.remapper.mapDesc(owner);
+                        String mappedName = this.flatMappings.mapMethodOrDefault(method.group("name"), desc);
 
-                        if (owner != null || name != null && (name.startsWith("field_") || name.startsWith("comp_"))) {
-                            String mappedOwner = owner != null ? this.remapper.mapDesc(owner) : "";
+                        return mappedOwner + mappedName + this.remapper.mapMethodDesc(desc);
+                    }
+                } else {
+                    Matcher field = FIELD_QUALIFIER_PATTERN.matcher(str);
+                    if (field.matches()) {
+                        String owner = field.group("owner");
+                        String name = field.group("name");
+                        String desc = field.group("desc");
+
+                        if (owner != null || name.startsWith("field_") || name.startsWith("comp_")) {
+                            String mappedOwner = owner == null ? "" : this.remapper.mapDesc(owner);
                             String mappedName = Objects.requireNonNullElse(this.flatMappings.mapField(name, desc),
                                     name);
+                            String mappedType = desc == null ? "" : ":" + this.remapper.mapDesc(desc);
 
-                            return mappedOwner + mappedName + (desc != null ? ":" + this.remapper.mapDesc(desc) : "");
+                            return mappedOwner + mappedName + mappedType;
                         }
                     }
                 }

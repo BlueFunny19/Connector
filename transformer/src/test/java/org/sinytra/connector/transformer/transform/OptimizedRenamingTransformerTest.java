@@ -32,7 +32,7 @@ class OptimizedRenamingTransformerTest {
     @Test
     void rewritesIntermediaryBytecodeAndPreservesMultiReleaseEntries() throws IOException {
         var mappings = new MappingResolverImpl().getCurrentMap("intermediary");
-        var flat = new IntermediateMapping(Map.of(STACK, MAPPED_STACK), Map.of());
+        var flat = new IntermediateMapping(Map.of(STACK, MAPPED_STACK, "method_7960", "isEmpty"), Map.of());
 
         try (var provider = ClassProvider.builder().build()) {
             var remapper = new OptimizedRenamingTransformer.MixinAwareEnhancedRemapper(provider, mappings, flat,
@@ -60,6 +60,9 @@ class OptimizedRenamingTransformerTest {
 
             // A mod-defined field stays named even if its owner has a mapping.
             assertEquals("L" + MAPPED_STACK + ";custom:I", result.fields.getFirst().value);
+            assertEquals("minecraft:full", result.fields.get(1).value);
+            assertEquals("L" + MAPPED_STACK + ";isEmpty()Z", result.fields.get(2).value);
+            assertEquals("([L" + MAPPED_STACK + ";I)[[L" + MAPPED_STACK + ";", result.fields.get(3).value);
         }
     }
 
@@ -68,6 +71,13 @@ class OptimizedRenamingTransformerTest {
         writer.visit(V21, ACC_PUBLIC, EXAMPLE, null, "java/lang/Object", null);
         writer.visitField(ACC_PUBLIC | ACC_STATIC, "target", "Ljava/lang/String;", null, "L" + STACK + ";custom:I")
                 .visitEnd();
+
+        // Chunky stores this resource ID alongside other constant strings.
+        writer.visitField(ACC_PUBLIC | ACC_STATIC, "status", "Ljava/lang/String;", null, "minecraft:full").visitEnd();
+        writer.visitField(ACC_PUBLIC | ACC_STATIC, "selector", "Ljava/lang/String;", null,
+                "L" + STACK + ";method_7960()Z").visitEnd();
+        writer.visitField(ACC_PUBLIC | ACC_STATIC, "arrays", "Ljava/lang/String;", null,
+                "([L" + STACK + ";I)[[L" + STACK + ";").visitEnd();
 
         // Equivalent to ItemStack.EMPTY.isEmpty() in a distributed Fabric mod.
         var method = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "check", "()Z", null, null);
