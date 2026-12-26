@@ -49,6 +49,47 @@ class TransformerCacheTest {
     }
 
     @Test
+    void invalidBytesInChecksumTriggerARebuild() throws IOException {
+        Path input = Files.writeString(directory.resolve("input.jar"), "test");
+        Path output = directory.resolve("output.jar");
+        TransformerUtil.cache(input, output, () -> Files.copy(input, output), "client");
+
+        Files.write(directory.resolve("output.jar.input"), new byte[]{(byte) 0xff});
+
+        assertFalse(TransformerUtil.getCached(input, output, "client").isUpToDate());
+    }
+
+    @Test
+    void optionalAdapterJarIsCheckedEvenWhenModInputsAreUnchanged() throws IOException {
+        Path input = Files.writeString(directory.resolve("input.jar"), "mod");
+        Path output = directory.resolve("output.jar");
+        Path generated = directory.resolve("generated.jar");
+        var companion = TransformerUtil.getCached(null, generated, "client");
+        var mod = TransformerUtil.getCached(input, output, "client", companion);
+
+        Files.writeString(output, "transformed");
+        mod.save();
+        assertTrue(TransformerUtil.getCached(input, output, "client", companion).isUpToDate());
+
+        Files.writeString(generated, "adapter");
+        companion.save();
+        mod.save();
+        var valid = TransformerUtil.getCached(null, generated, "client");
+        assertTrue(TransformerUtil.getCached(input, output, "client", valid).isUpToDate());
+
+        Files.writeString(generated, "damaged");
+        var damaged = TransformerUtil.getCached(null, generated, "client");
+        assertFalse(TransformerUtil.getCached(input, output, "client", damaged).isUpToDate());
+
+        Files.writeString(generated, "adapter");
+        companion.save();
+        mod.save();
+        Files.delete(generated);
+        var missing = TransformerUtil.getCached(null, generated, "client");
+        assertFalse(TransformerUtil.getCached(input, output, "client", missing).isUpToDate());
+    }
+
+    @Test
     void interruptedRewriteDoesNotReuseTheLastChecksum() throws IOException {
         Path input = Files.writeString(directory.resolve("input.jar"), "success");
         Path output = directory.resolve("output.jar");

@@ -5,8 +5,10 @@ import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 import com.google.common.hash.Hashing;
 import com.google.common.io.MoreFiles;
@@ -30,43 +32,44 @@ public final class TransformerUtil {
             System.getProperty("connector.cache.enabled", "true"));
 
     public static CacheFile getCached(@Nullable Path input, Path output, String cacheVersion) {
-        Path inputCache = cachePath(output);
+        return getCached(input, output, cacheVersion, null);
+    }
+
+    public static CacheFile getCached(@Nullable Path input, Path output, String cacheVersion,
+            @Nullable CacheFile companion) {
         try {
-            if (!CACHE_ENABLED) {
-                Files.deleteIfExists(inputCache);
-                return new CacheFile(null, null, false);
-            }
-
             String checksum = cacheVersion;
-            if (input != null) {
-                checksum += "," + MoreFiles.asByteSource(input).hash(Hashing.sha256());
+            if (CACHE_ENABLED && input != null) {
+                checksum += "," + digest(input);
             }
 
-            boolean hit = Files.isRegularFile(output) && Files.isRegularFile(inputCache)
-                    && Files.readString(inputCache).equals(cacheStamp(checksum, output));
-            if (!hit) {
-                // A failed retry must never leave new output paired with an old, valid checksum.
-                Files.deleteIfExists(inputCache);
+            var file = new CacheFile(output, checksum, companion);
+            Path stamp = file.stampPath();
+            if (CACHE_ENABLED && Files.isRegularFile(output) && Files.isRegularFile(stamp)) {
+                String hash = digest(output);
+                if (Arrays.equals(Files.readAllBytes(stamp), file.stamp(hash))) {
+                    file.outputChecksum = hash;
+                    return file;
+                }
             }
-            return new CacheFile(output, checksum, hit);
+
+            // A failed retry must never leave new output paired with an old, valid checksum.
+            Files.deleteIfExists(stamp);
+            return file;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    private static Path cachePath(Path output) {
-        return output.resolveSibling(output.getFileName() + ".input");
-    }
-
-    private static String cacheStamp(String inputChecksum, Path output) throws IOException {
-        return inputChecksum + "," + MoreFiles.asByteSource(output).hash(Hashing.sha256());
+    private static String digest(Path path) throws IOException {
+        return MoreFiles.asByteSource(path).hash(Hashing.sha256()).toString();
     }
 
     public static void cache(@Nullable Path input, Path output, ServiceRunner action, String cacheVersion) {
         CacheFile cacheFile = getCached(input, output, cacheVersion);
         if (!cacheFile.isUpToDate()) {
             try {
-                Files.deleteIfExists(output);
+                cacheFile.discard();
                 action.run();
                 cacheFile.save();
             } catch (Throwable t) {
@@ -80,29 +83,49 @@ public final class TransformerUtil {
         return (U) UNSAFE.allocateInstance(clazz);
     }
 
-    public static class CacheFile {
+    public static final class CacheFile {
         private final Path output;
         private final String inputChecksum;
-        private boolean isUpToDate;
+        @Nullable
+        private final CacheFile companion;
+        @Nullable
+        private String outputChecksum;
 
-        private CacheFile(@Nullable Path output, @Nullable String inputChecksum, boolean isUpToDate) {
+        private CacheFile(Path output, String inputChecksum, @Nullable CacheFile companion) {
             this.output = output;
             this.inputChecksum = inputChecksum;
-            this.isUpToDate = isUpToDate;
+            this.companion = companion;
+        }
+
+        private Path stampPath() {
+            return this.output.resolveSibling(this.output.getFileName() + ".input");
+        }
+
+        private byte[] stamp(String hash) {
+            String result = this.inputChecksum + "," + hash;
+            if (this.companion != null) {
+                // A transformed jar may reference classes generated during the same run.
+                String generated = this.companion.outputChecksum;
+                result += ",adapter=" + (generated == null ? "none" : generated);
+            }
+            return result.getBytes(StandardCharsets.UTF_8);
         }
 
         public boolean isUpToDate() {
-            return this.isUpToDate;
+            return this.outputChecksum != null;
         }
 
-        public void save() {
-            if (this.output != null) {
-                try {
-                    Files.writeString(cachePath(this.output), cacheStamp(this.inputChecksum, this.output));
-                    this.isUpToDate = true;
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
+        public void discard() throws IOException {
+            this.outputChecksum = null;
+            Files.deleteIfExists(stampPath());
+            Files.deleteIfExists(this.output);
+        }
+
+        public void save() throws IOException {
+            if (CACHE_ENABLED) {
+                String hash = digest(this.output);
+                Files.write(stampPath(), stamp(hash));
+                this.outputChecksum = hash;
             }
         }
     }

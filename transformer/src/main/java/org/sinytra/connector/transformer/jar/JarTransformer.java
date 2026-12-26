@@ -45,6 +45,7 @@ public final class JarTransformer {
 
     private final TransformerEnvironment environment;
     private final PluginManager plugins;
+    private final TransformerUtil.CacheFile generated;
 
     public JarTransformer(TransformerEnvironment environment) {
         this.environment = environment;
@@ -53,9 +54,20 @@ public final class JarTransformer {
             cacheVersion += ",no-strip";
         }
         this.plugins = PluginManager.load(cacheVersion);
+        this.generated = TransformerUtil.getCached(null, environment.getGeneratedJarPath(),
+                this.plugins.cacheVersion());
     }
 
     public List<TransformedFabricModPath> transform(List<TransformableJar> jars, List<Path> libs) {
+        // FML also loads the generated jar on a full cache hit. Never hand it an unverified file.
+        if (!this.generated.isUpToDate()) {
+            try {
+                this.generated.discard();
+            } catch (IOException e) {
+                throw this.environment.onTransformationError("Failed to clear the generated adapter jar", e);
+            }
+        }
+
         List<Path> inputLibs = new ArrayList<>(libs);
         List<TransformableJar> pending = new ArrayList<>();
         for (TransformableJar jar : jars) {
@@ -65,7 +77,9 @@ public final class JarTransformer {
             inputLibs.add(jar.input().toPath());
         }
 
-        var results = pending.isEmpty() ? Map.<TransformableJar, AuditTrail>of() : transformJars(pending, inputLibs);
+        var results = pending.isEmpty()
+                ? Map.<TransformableJar, AuditTrail>of()
+                : transformJars(jars, pending, inputLibs);
         // Discovery order must not depend on which mods were cached.
         return jars.stream()
                 .map(jar -> new TransformedFabricModPath(jar.input().toPath(), jar.modPath(), results.get(jar)))
@@ -85,28 +99,29 @@ public final class JarTransformer {
         FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment, discovered);
         FabricModPath modPath = new FabricModPath(output, metadata);
         TransformerUtil.CacheFile cacheFile = TransformerUtil.getCached(input.toPath(), output,
-                this.plugins.cacheVersion());
+                this.plugins.cacheVersion(), this.generated);
         return new TransformableJar(input, modPath, cacheFile);
     }
 
-    private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> paths, List<Path> libs) {
+    private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> jars,
+            List<TransformableJar> pending, List<Path> libs) {
         Stopwatch stopwatch = Stopwatch.createStarted();
         ClassLookup cleanLookup = this.environment.getCleanClassLookup();
         TransformProgressMeter progress = this.environment.createProgressMeter("[Connector] Transforming Jars",
-                paths.size());
+                pending.size());
 
         // ART also parallelizes class processing. Split the available workers across the active jars.
         int processors = Runtime.getRuntime().availableProcessors();
-        int parallelJars = Math.min(paths.size(), processors);
+        int parallelJars = Math.min(pending.size(), processors);
         try (Closeable cleanResource = cleanLookup instanceof Closeable resource ? resource : null;
                 ClassProvider provider = this.environment.getRuntimeClassProvider(libs);
                 ExecutorService executor = Executors.newFixedThreadPool(parallelJars)) {
             this.environment.setGlobalBytecodeLoader(name -> provider.getClassBytes(name.replace('.', '/'))
                     .orElseThrow(() -> new ClassNotFoundException(name)));
             var instance = new JarTransformInstance(this.environment, provider, cleanLookup, libs, this.plugins,
-                    processors / parallelJars);
+                    this.generated, processors / parallelJars);
 
-            List<Callable<AuditTrail>> tasks = paths.stream()
+            List<Callable<AuditTrail>> tasks = pending.stream()
                     .<Callable<AuditTrail>>map(jar -> () -> {
                         var audit = jar.transform(instance);
                         progress.increment();
@@ -116,8 +131,8 @@ public final class JarTransformer {
 
             List<Future<AuditTrail>> futures = executor.invokeAll(tasks, 1, TimeUnit.HOURS);
             var results = new HashMap<TransformableJar, AuditTrail>();
-            for (int index = 0; index < paths.size(); index++) {
-                var jar = paths.get(index);
+            for (int index = 0; index < pending.size(); index++) {
+                var jar = pending.get(index);
                 var future = futures.get(index);
                 if (future.isCancelled()) {
                     throw new IllegalStateException("Timed out transforming " + jar.input().getName());
@@ -133,12 +148,17 @@ public final class JarTransformer {
 
             instance.getBfu().saveGeneratedAdapterJar();
             instance.saveAuditReport();
-            // Never cache a jar before the companion classes it references have been written.
-            results.forEach((jar, audit) -> {
+            // The generator carries existing classes forward. A partial rebuild can change the
+            // shared jar's digest, so cached consumers also need the new stamp.
+            for (var jar : jars) {
+                if (jar.cacheFile().isUpToDate() && !this.generated.isUpToDate()) {
+                    continue;
+                }
+                var audit = results.get(jar);
                 if (audit == null || !audit.hasFailingMixins()) {
                     jar.cacheFile().save();
                 }
-            });
+            }
 
             LOGGER.debug(TRANSFORM_MARKER, "Processed all jars in {} ms", stopwatch.elapsed(TimeUnit.MILLISECONDS));
             return results;

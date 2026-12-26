@@ -45,6 +45,7 @@ import org.sinytra.connector.transformer.transform.MixinPatchTransformer;
 import org.sinytra.connector.transformer.transform.OptimizedRenamingTransformer;
 import org.sinytra.connector.transformer.transform.OptimizedRenamingTransformer.MixinAwareEnhancedRemapper;
 import org.sinytra.connector.transformer.transform.RefmapRemapper;
+import org.sinytra.connector.transformer.transform.TransformerUtil;
 
 public class JarTransformInstance {
     private static final String FABRIC_MAPPING_NAMESPACE = "Fabric-Mapping-Namespace";
@@ -62,7 +63,8 @@ public class JarTransformInstance {
     private final int workers;
 
     JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider,
-            ClassLookup cleanClassLookup, List<Path> libs, PluginManager plugins, int workers) {
+            ClassLookup cleanClassLookup, List<Path> libs, PluginManager plugins,
+            TransformerUtil.CacheFile generated, int workers) {
         this.workers = workers;
         this.plugins = plugins;
         this.environment = environment;
@@ -82,7 +84,7 @@ public class JarTransformInstance {
                 });
         this.cleanClassLookup = cleanClassLookup;
         this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment,
-                plugins.cacheVersion());
+                generated);
         this.libs = libs;
         this.namespaces = findNamespaces(libs);
         this.auditTrail = AuditTrail.create();

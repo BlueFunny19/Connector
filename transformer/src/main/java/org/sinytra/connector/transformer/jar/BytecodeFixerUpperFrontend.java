@@ -66,11 +66,11 @@ public class BytecodeFixerUpperFrontend {
     private final Path generatedJarPath;
 
     public BytecodeFixerUpperFrontend(ClassLookup cleanLookup, ClassLookup dirtyLookup,
-            TransformerEnvironment environment, String cacheVersion) {
+            TransformerEnvironment environment, TransformerUtil.CacheFile cacheFile) {
         this.bfu = new BytecodeFixerUpper(cleanLookup, dirtyLookup, FIELD_TYPE_ADAPTERS);
 
         this.generatedJarPath = environment.getGeneratedJarPath();
-        this.cacheFile = TransformerUtil.getCached(null, this.generatedJarPath, cacheVersion);
+        this.cacheFile = cacheFile;
         if (this.cacheFile.isUpToDate()) {
             this.bfu.getGenerator().loadExisting(this.generatedJarPath);
         }
@@ -83,7 +83,7 @@ public class BytecodeFixerUpperFrontend {
     public void saveGeneratedAdapterJar() throws IOException {
         Files.createDirectories(this.generatedJarPath.getParent());
 
-        Files.deleteIfExists(this.generatedJarPath);
+        this.cacheFile.discard();
         Attributes attributes = new Attributes();
         attributes.putValue("FMLModType", "GAMELIBRARY");
         if (this.bfu.getGenerator().save(this.generatedJarPath, attributes)) {
