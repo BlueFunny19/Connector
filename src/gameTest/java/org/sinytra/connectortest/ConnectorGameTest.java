@@ -5,10 +5,19 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -46,6 +55,20 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
 
         String itemStack = loader.getMappingResolver().mapClassName("intermediary", "net.minecraft.class_1799");
         helper.assertTrue(itemStack.equals(ItemStack.class.getName()), "Unexpected runtime name " + itemStack);
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void redirectedItemUse(GameTestHelper helper) {
+        var player = helper.makeMockPlayer(GameType.CREATIVE);
+        var stack = new ItemStack(Items.STICK);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+
+        BlockPos position = helper.absolutePos(BlockPos.ZERO);
+        var hit = new BlockHitResult(Vec3.atCenterOf(position), Direction.UP, position, false);
+        var context = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+
+        helper.assertTrue(stack.useOn(context) == InteractionResult.CONSUME, "The Fabric useOn injection did not run");
         helper.succeed();
     }
 }

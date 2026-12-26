@@ -7,6 +7,7 @@
     "main": ["org.sinytra.connectortest.ConnectorGameTest"],
     "server": ["org.sinytra.connectortest.ConnectorGameTest"]
   },
+  "mixins": ["connector-test.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16",
     "fabric-api": "*",

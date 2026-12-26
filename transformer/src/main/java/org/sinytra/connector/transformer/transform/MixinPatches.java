@@ -21,7 +21,9 @@ public class MixinPatches {
                         .targetMethod("useOn")
                         .targetInjectionPoint("INVOKE",
                                 "Lnet/minecraft/world/item/ItemStack;getItem()Lnet/minecraft/world/item/Item;")
-                        .modifyTarget("connector_useOn")
+                        // Adapter derives callback parameters from the new target's descriptor.
+                        .modifyTarget("connector_useOn(Lnet/minecraft/world/item/context/UseOnContext;)"
+                                + "Lnet/minecraft/world/InteractionResult;")
                         .replaceInjectionPoint("RETURN", null)
                         .build(),
                 MethodPatch.builder()
@@ -46,7 +48,9 @@ public class MixinPatches {
                         .targetInjectionPoint("INVOKE", "Lnet/minecraft/world/item/DyeColor;getTextureDiffuseColor()I")
                         .modifyStatic(false)
                         .extractMixin("net/neoforged/neoforge/common/extensions/IBlockExtension")
-                        .modifyTarget("connector_getTextureDiffuseColor")
+                        .modifyTarget("connector_getTextureDiffuseColor(Lnet/minecraft/world/item/DyeColor;"
+                                + "Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
+                                + "Lnet/minecraft/core/BlockPos;)I")
                         .modifyInjectionPoint("INVOKE", "Lnet/minecraft/world/item/DyeColor;getTextureDiffuseColor()I")
                         .build());
     }
@@ -77,7 +81,7 @@ public class MixinPatches {
                         .targetMethod("baseTick")
                         .targetInjectionPoint(
                                 "Lnet/minecraft/world/entity/LivingEntity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
-                        .modifyTarget("onLivingBreathe")
+                        .modifyTarget("onLivingBreathe(Lnet/minecraft/world/entity/LivingEntity;II)V")
                         .modifyInjectionPoint("Lnet/neoforged/neoforge/fluids/FluidType;isAir()Z")
                         .extractMixin("net/neoforged/neoforge/common/CommonHooks")
                         .build(),
@@ -220,7 +224,9 @@ public class MixinPatches {
                                 "Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z")
                         .targetMixinType(MixinAnnotations.MODIFY_ARG)
                         .modifyMixinType(MixinAnnotations.REDIRECT)
-                        .modifyTarget("renderArmWithItem")
+                        .modifyTarget("renderArmWithItem(Lnet/minecraft/client/player/AbstractClientPlayer;FF"
+                                + "Lnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;F"
+                                + "Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
                         .modifyInjectionPoint("INVOKE",
                                 "Lnet/minecraft/world/item/ItemStack;getItem()Lnet/minecraft/world/item/Item;")
                         .build());

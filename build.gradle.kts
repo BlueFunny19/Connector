@@ -148,6 +148,8 @@ neoForge {
         create("gameTestServer") {
             type = "gameTestServer"
             gameDirectory = gameTestDirectory
+            systemProperty("connector.logging.markers", "MIXINPATCH")
+            systemProperty("connector.cache.enabled", "false")
             // Use the real Fabric discovery path instead of putting the fixture on the mod classpath.
             val fixture = gameTestJar.get().archiveFile.get().asFile
             systemProperty("connector.additionalModLocations", fixture.absolutePath)
@@ -284,7 +286,7 @@ tasks {
             // A loader failure can terminate the game with exit code zero before any test runs.
             val log = gameTestDirectory.get().file("logs/latest.log").asFile
             val output = log.readText()
-            val expected = 2
+            val expected = 3
             check("Running test batch 'connector:0' ($expected tests)" in output &&
                     "All $expected required tests passed" in output) {
                 "Expected $expected Connector game tests to pass. See $log"
