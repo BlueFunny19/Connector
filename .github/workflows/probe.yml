@@ -18,6 +18,8 @@ env:
 
 jobs:
   run_tests:
+    # This job uploads results to the upstream service and redeploys its website.
+    if: github.repository == 'Sinytra/Connector'
     name: Run tests
     runs-on: ubuntu-latest
 

@@ -21,12 +21,17 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connector
     outputs:
       changelog: ${{ steps.changelog.outputs.changelog }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          path: connector
+      - uses: ./connector/.github/actions/checkout-dependencies
       - uses: FabricMC/fabric-action-scripts@v2
         id: changelog
         with:
@@ -44,8 +49,10 @@ jobs:
           gradle-home-cache-excludes: |
             gradle.properties
       - name: Build with Gradle
-        run: ./gradlew clean build --stacktrace
+        run: ./gradlew clean build runGameTestServer --stacktrace
   publish:
+    # The platform IDs and publish credentials below belong to the upstream project.
+    if: github.repository == 'Sinytra/Connector'
     strategy:
       matrix:
         include:
@@ -64,6 +71,9 @@ jobs:
     name: Publish ${{ matrix.name }}
     needs: build
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connector
     environment:
       name: ${{ matrix.name }}
       url: ${{ matrix.url }}
@@ -71,6 +81,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          path: connector
+      - uses: ./connector/.github/actions/checkout-dependencies
       - uses: actions/setup-java@v5
         with:
           distribution: 'microsoft'

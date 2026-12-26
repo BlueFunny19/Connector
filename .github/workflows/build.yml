@@ -18,19 +18,7 @@ jobs:
           fetch-depth: 0
           path: connector
 
-      - uses: actions/checkout@v5
-        with:
-          repository: BlueFunny19/AutoRenamingTool
-          ref: neoforge/1.21.1
-          fetch-depth: 0
-          path: auto-renaming-tool
-
-      - uses: actions/checkout@v5
-        with:
-          repository: BlueFunny19/ForgifiedFabricLoader
-          ref: neoforge/1.21.1
-          fetch-depth: 0
-          path: forgified-fabric-loader
+      - uses: ./connector/.github/actions/checkout-dependencies
 
       - uses: actions/setup-java@v5
         with:
@@ -43,7 +31,8 @@ jobs:
       - name: Build and test
         run: >
           ./gradlew clean build runGameTestServer publishToMavenLocal
-          :auto-renaming-tool:check :forgified-fabric-loader:check
+          :auto-renaming-tool:check :auto-renaming-tool:publishToMavenLocal
+          :forgified-fabric-loader:check :forgified-fabric-loader:publishToMavenLocal
           --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
 
       - name: Upload Connector

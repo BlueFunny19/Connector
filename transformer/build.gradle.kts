@@ -4,7 +4,7 @@ import com.github.jengelman.gradle.plugins.shadow.transformers.TransformerContex
 import org.apache.tools.zip.ZipOutputStream
 
 plugins {
-    java
+    `java-library`
     `maven-publish`
     id("com.gradleup.shadow")
 }
@@ -48,11 +48,11 @@ dependencies {
     implementation(platform(libs.log4j.bom))
     implementation(libs.log4j.core)
     implementation(libs.log4j.slf4j)
-    implementation(libs.adapter.core)
-    implementation(libs.auto.renaming.tool) {
+    api(libs.adapter.core)
+    api(libs.auto.renaming.tool) {
         isTransitive = false
     }
-    implementation(libs.forgified.fabric.loader)
+    api(libs.forgified.fabric.loader)
     implementation(libs.classtweaker)
 
     compileOnly(libs.annotations)
