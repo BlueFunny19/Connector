@@ -64,7 +64,7 @@ final class FabricModsDiscoverer {
         }
     }
 
-    record Result(Collection<Candidate> mods, Map<Source, ModJarMetadata> nativeJars) {
+    record Result(Collection<Candidate> mods, List<Candidate> disabled, Map<Source, ModJarMetadata> nativeJars) {
     }
 
     private FabricModsDiscoverer() {
@@ -77,7 +77,8 @@ final class FabricModsDiscoverer {
         }
 
         var environment = FabricLoader.getInstance().getEnvironmentType();
-        List<Candidate> candidates = new ArrayList<>();
+        Map<String, List<Candidate>> candidates = new LinkedHashMap<>();
+        List<Candidate> disabled = new ArrayList<>();
         Set<Path> expanded = new HashSet<>();
         Map<String, Candidate> mods = new LinkedHashMap<>();
         Map<Source, ModJarMetadata> nativeJars = new LinkedHashMap<>();
@@ -101,13 +102,18 @@ final class FabricModsDiscoverer {
                         DependencyResolver.DEPENDENCY_OVERRIDES.get());
                 var candidate = new Candidate(source, metadata);
                 String id = candidate.id();
-                if (!metadata.loadsInEnvironment(environment) || ConnectorUtil.DISABLED_MODS.contains(id)
-                        || loadedIds.contains(id)) {
+                if (ConnectorUtil.DISABLED_MODS.contains(id) || loadedIds.contains(id)) {
                     LOGGER.debug(SCAN, "Skipping Fabric mod {} in {}", id, path);
                     continue;
                 }
 
-                candidates.add(candidate);
+                if (!metadata.loadsInEnvironment(environment)) {
+                    // Loader still checks the version of a disabled dependency, but never expands its children.
+                    disabled.add(candidate);
+                    continue;
+                }
+
+                candidates.computeIfAbsent(id, key -> new ArrayList<>()).add(candidate);
             }
 
             // Select the parent before expanding it. Otherwise children of an older copy could
@@ -131,18 +137,39 @@ final class FabricModsDiscoverer {
         // the owner is known, so a superseded copy cannot hide the surviving one.
         Set<Path> registered = new HashSet<>();
         nativeJars.keySet().removeIf(source -> !source.hasActiveParent(mods) || !registered.add(source.path()));
-        return new Result(mods.values(), nativeJars);
+        disabled.removeIf(candidate -> !candidate.source().hasActiveParent(mods));
+        return new Result(mods.values(), disabled, nativeJars);
     }
 
-    private static void selectCandidates(List<Candidate> candidates, Map<String, Candidate> selected) {
-        // A nested upgrade can replace a parent from an earlier level. Reconsider other
-        // providers of its children before reading any more nested jars.
-        do {
-            selected.clear();
-            for (var candidate : candidates) {
-                selected.merge(candidate.id(), candidate, FabricModsDiscoverer::prefer);
+    private static void selectCandidates(Map<String, List<Candidate>> candidates, Map<String, Candidate> selected)
+            throws IOException {
+        // A nested upgrade can remove another upgrade and bring its previous parent back.
+        // Keep the children of every expanded copy until their owners have settled.
+        Set<Map<String, Candidate>> seen = new HashSet<>();
+        while (seen.add(Map.copyOf(selected))) {
+            boolean changed = false;
+            for (var entry : candidates.entrySet()) {
+                String id = entry.getKey();
+                var winner = entry.getValue().stream()
+                        .filter(candidate -> candidate.source().hasActiveParent(selected))
+                        .reduce(FabricModsDiscoverer::prefer)
+                        .orElse(null);
+
+                if (selected.get(id) != winner) {
+                    changed = true;
+                    if (winner == null) {
+                        selected.remove(id);
+                    } else {
+                        selected.put(id, winner);
+                    }
+                }
             }
-        } while (candidates.removeIf(candidate -> !candidate.source().hasActiveParent(selected)));
+
+            if (!changed) {
+                return;
+            }
+        }
+        throw new IOException("Cyclic version replacements between nested Fabric mods");
     }
 
     private static Candidate prefer(Candidate first, Candidate second) {

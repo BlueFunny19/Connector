@@ -8,9 +8,12 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -55,7 +58,8 @@ public final class DependencyResolver {
                     () -> new DependencyOverrides(FMLPaths.CONFIGDIR.get())));
 
     static List<TransformableJar> resolveDependencies(Map<String, TransformableJar> jars,
-            Map<String, ModOrigin> origins, Collection<IModFile> loadedMods) {
+            Map<String, ModOrigin> origins, Collection<IModFile> loadedMods,
+            List<FabricModsDiscoverer.Candidate> disabled) {
         var candidates = createCandidates(jars, origins);
 
         Stream<ModCandidateImpl> forgeCandidates = loadedMods.stream()
@@ -72,11 +76,10 @@ public final class DependencyResolver {
 
         EnvType envType = FabricLoader.getInstance().getEnvironmentType();
         try {
-            List<ModCandidateImpl> resolved = ModResolver.resolve(allCandidates, envType, Map.of());
+            List<ModCandidateImpl> resolved = ModResolver.resolve(allCandidates, envType, disabledCandidates(disabled));
             List<TransformableJar> candidateJars = resolved.stream()
                     .map(candidates.inverse()::get)
                     .filter(Objects::nonNull)
-                    .filter(jar -> jar.modPath().metadata().modMetadata().loadsInEnvironment(envType))
                     .toList();
             LOGGER.info("Dependency resolution found {} candidates to load", candidateJars.size());
             return candidateJars;
@@ -84,6 +87,17 @@ public final class DependencyResolver {
             throw new ModLoadingException(
                     ConnectorEarlyLoader.createLoadingIssue(e, "{0}", false, e.getMessage().replace("\t", "  ")));
         }
+    }
+
+    private static Map<String, Set<ModCandidateImpl>> disabledCandidates(
+            List<FabricModsDiscoverer.Candidate> disabled) {
+        Map<String, Set<ModCandidateImpl>> result = new HashMap<>();
+        for (var candidate : disabled) {
+            var mod = ModCandidateImpl.createPlain(List.of(candidate.source().path()), candidate.metadata(), false,
+                    List.of());
+            result.computeIfAbsent(mod.getId(), key -> new HashSet<>()).add(mod);
+        }
+        return result;
     }
 
     private static BiMap<TransformableJar, ModCandidateImpl> createCandidates(Map<String, TransformableJar> jars,
