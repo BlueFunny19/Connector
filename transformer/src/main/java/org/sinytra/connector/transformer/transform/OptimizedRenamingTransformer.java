@@ -1,58 +1,89 @@
 package org.sinytra.connector.transformer.transform;
 
-import net.minecraftforge.fart.api.ClassProvider;
-import net.minecraftforge.fart.internal.ClassProviderImpl;
-import net.minecraftforge.fart.internal.EnhancedClassRemapper;
-import net.minecraftforge.fart.internal.EnhancedRemapper;
-import net.minecraftforge.fart.internal.RenamingTransformer;
-import net.minecraftforge.srgutils.IMappingFile;
-import org.jetbrains.annotations.Nullable;
-import org.objectweb.asm.*;
-import org.objectweb.asm.commons.ClassRemapper;
-import org.objectweb.asm.commons.Remapper;
-import org.objectweb.asm.tree.*;
-import org.sinytra.adapter.analysis.method.MethodCallAnalyzer;
-import org.sinytra.adapter.analysis.selector.AnnotationHandle;
-import org.sinytra.adapter.analysis.selector.AnnotationValueHandle;
-import org.sinytra.adapter.util.MethodQualifier;
-import org.sinytra.connector.transformer.jar.IntermediateMapping;
-import org.spongepowered.asm.mixin.gen.AccessorInfo;
+import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
+import static org.objectweb.asm.Opcodes.ACC_STATIC;
 
 import java.io.IOException;
-import java.util.*;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
-import static org.objectweb.asm.Opcodes.ACC_STATIC;
+import org.jetbrains.annotations.Nullable;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
+import org.spongepowered.asm.mixin.gen.AccessorInfo;
 
-public final class OptimizedRenamingTransformer extends RenamingTransformer {
+import net.neoforged.art.api.ClassProvider;
+import net.neoforged.art.api.Transformer;
+import net.neoforged.art.internal.EnhancedRemapper;
+import net.neoforged.srgutils.IMappingFile;
+
+import org.sinytra.adapter.analysis.method.MethodCallAnalyzer;
+import org.sinytra.adapter.analysis.selector.AnnotationHandle;
+import org.sinytra.adapter.analysis.selector.AnnotationValueHandle;
+import org.sinytra.adapter.util.MethodQualifier;
+import org.sinytra.connector.transformer.jar.IntermediateMapping;
+
+public final class OptimizedRenamingTransformer implements Transformer {
     private static final String CLASS_DESC_PATTERN = "^L[a-zA-Z0-9/$_]+;$";
     private static final String FQN_CLASS_NAME_PATTERN = "^(?:[a-zA-Z0-9$_]+\\.)*[a-zA-Z0-9$_]+$";
     private static final String INTERNAL_CLASS_NAME_PATTERN = "^(?:[a-zA-Z0-9$_]+/)*[a-zA-Z0-9$_]+$";
-    private static final Pattern FIELD_QUALIFIER_PATTERN = Pattern.compile("^(?<owner>L[\\\\\\w/$]+;)?(?<name>\\w+)(?::(?<desc>\\[*[ZCBSIFJD]|\\[*L[a-zA-Z0-9/_$]+;))?$");
+    private static final Pattern FIELD_QUALIFIER_PATTERN = Pattern
+            .compile("^(?<owner>L[\\\\\\w/$]+;)?(?<name>\\w+)(?::(?<desc>\\[*[ZCBSIFJD]|\\[*L[a-zA-Z0-9/_$]+;))?$");
     private static final String ACCESSOR_METHOD_PATTERN = "^.*(Method_|Field_|Comp_).*$";
     private static final Pattern REGEX_DESC_PATTERN = Pattern.compile("^.*(net\\\\/minecraft\\\\/class_\\d{4}).*$");
 
+    private final MixinAwareEnhancedRemapper remapper;
     private final boolean remapRefs;
 
-    public OptimizedRenamingTransformer(EnhancedRemapper remapper, boolean collectAbstractParams, boolean remapRefs) {
-        super(remapper, collectAbstractParams);
-
+    public OptimizedRenamingTransformer(MixinAwareEnhancedRemapper remapper, boolean remapRefs) {
+        this.remapper = remapper;
         this.remapRefs = remapRefs;
     }
 
     @Override
-    protected void postProcess(ClassNode node) {
-        super.postProcess(node);
+    public ClassEntry process(ClassEntry entry) {
+        var node = new ClassNode();
+        new ClassReader(entry.getData()).accept(this.remapper.createClassRemapper(node), 0);
+        postProcess(node);
 
-        // Remap raw values (usually found in reflection calls) and unmapped mixin annotations
-        // This is done in a "post-processing" phase rather than inside the main remapper's mapValue method
-        // so that we're able to determine the "remap" mixin annotation value ahead of time, and only remap it when necessary
-        PostProcessRemapper postProcessRemapper = new PostProcessRemapper(((MixinAwareEnhancedRemapper) this.remapper).flatMappings, this.remapper);
+        var writer = new ClassWriter(0);
+        node.accept(writer);
+        byte[] data = writer.toByteArray();
+        if (entry.isMultiRelease()) {
+            return ClassEntry.create(node.name, entry.getTime(), data, entry.getVersion());
+        }
+        return ClassEntry.create(node.name + ".class", entry.getTime(), data);
+    }
+
+    private void postProcess(ClassNode node) {
+        // Mixin annotations decide whether their string references are already remapped.
+        // Wait until we have read the full annotation before rewriting those values.
+        PostProcessRemapper postProcessRemapper = new PostProcessRemapper(this.remapper.flatMappings, this.remapper);
         if (node.visibleAnnotations != null) {
             for (AnnotationNode annotation : node.visibleAnnotations) {
                 postProcessRemapper.mapAnnotationValues(annotation.values);
@@ -74,72 +105,78 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
                     ldc.cst = postProcessRemapper.mapValue(ldc.cst);
                 }
                 if (insn instanceof InvokeDynamicInsnNode indy) {
+                    indy.bsm = (Handle) postProcessRemapper.mapValue(indy.bsm);
                     for (int i = 0; i < indy.bsmArgs.length; i++) {
                         indy.bsmArgs[i] = postProcessRemapper.mapValue(indy.bsmArgs[i]);
-                        indy.bsm = (Handle) postProcessRemapper.mapValue(indy.bsm);
                     }
                 }
             }
-            avoidAmbigousMappingRecursion(node, method);
+            avoidAmbiguousMappingRecursion(node, method);
         }
         for (FieldNode field : node.fields) {
             field.value = postProcessRemapper.mapValue(field.value);
         }
     }
 
-    private void avoidAmbigousMappingRecursion(ClassNode classNode, MethodNode method) {
-        int parentMethods = countAmbigousOverridenMethods(classNode, method);
+    private void avoidAmbiguousMappingRecursion(ClassNode classNode, MethodNode method) {
+        int parentMethods = countAmbiguousOverriddenMethods(classNode, method);
         if (parentMethods > 1) {
             for (AbstractInsnNode insn : method.instructions) {
-                if (insn instanceof MethodInsnNode minsn && minsn.getOpcode() == Opcodes.INVOKEVIRTUAL && minsn.owner.equals(classNode.name) && minsn.name.equals(method.name) && minsn.desc.equals(method.desc)) {
+                if (insn instanceof MethodInsnNode minsn && minsn.getOpcode() == Opcodes.INVOKEVIRTUAL
+                        && minsn.owner.equals(classNode.name) && minsn.name.equals(method.name)
+                        && minsn.desc.equals(method.desc)) {
                     List<AbstractInsnNode> insns = MethodCallAnalyzer.getMethodCallInsns(method, minsn);
-                    if (insns != null && !insns.isEmpty() && insns.getFirst() instanceof VarInsnNode varInsn && varInsn.var == 0) {
-                        method.instructions.set(minsn, new MethodInsnNode(Opcodes.INVOKESPECIAL, classNode.superName, minsn.name, minsn.desc, minsn.itf));   
+                    if (insns != null && !insns.isEmpty() && insns.getFirst() instanceof VarInsnNode varInsn
+                            && varInsn.var == 0) {
+                        method.instructions.set(minsn, new MethodInsnNode(Opcodes.INVOKESPECIAL, classNode.superName,
+                                minsn.name, minsn.desc, minsn.itf));
                     }
                 }
             }
         }
-        // Look for ambigous methods in our own class
+        // Look for ambiguous methods in our own class
         if (parentMethods > 0) {
             int i = 1;
             for (MethodNode m : classNode.methods) {
                 if (m != method && m.name.equals(method.name) && m.desc.equals(method.desc)) {
-                    m.name += "$connector_disabled$" + i;
+                    m.name += "$connector_disabled$" + i++;
                 }
             }
         }
     }
 
-    private int countAmbigousOverridenMethods(ClassNode classNode, MethodNode method) {
-        return classNode.superName != null ? this.remapper.getClass(classNode.name)
-            .map(c -> (int) c.getMethods().stream()
-                .flatMap(Optional::stream)
-                .filter(m -> !m.getName().equals(m.getMapped()) && m.getMapped().equals(method.name) && method.desc.equals(this.remapper.mapMethodDesc(m.getDescriptor())) 
-                    && (m.getAccess() & (ACC_PRIVATE | ACC_STATIC)) == 0)
-                .count())
-            .orElse(0) : 0;
+    private int countAmbiguousOverriddenMethods(ClassNode classNode, MethodNode method) {
+        if (classNode.superName == null) {
+            return 0;
+        }
+
+        return (int) this.remapper.findSourceMethods(classNode.name, method.name, method.desc)
+                .filter(source -> !source.getName().equals(method.name))
+                .filter(source -> (source.getAccess() & (ACC_PRIVATE | ACC_STATIC)) == 0)
+                .count();
     }
 
     private void processMixinAnnotation(AnnotationNode annotation, PostProcessRemapper postProcessRemapper) {
         AnnotationHandle handle = new AnnotationHandle(annotation);
         // Take care of regex method specifiers
         handle.<List<String>>getValue("method")
-            .map(AnnotationValueHandle::get)
-            .filter(list -> list.size() == 1 && list.getFirst().startsWith("desc="))
-            .ifPresent(h -> {
-                String method = h.getFirst();
-                Matcher matcher = REGEX_DESC_PATTERN.matcher(method);
-                if (matcher.matches()) {
-                    String className = matcher.group(1);
-                    String mapped = ((MixinAwareEnhancedRemapper) this.remapper).flatMappings.map(className.replace("\\/", "/"));
-                    if (mapped != null) {
-                        String mappedClassName = mapped.replace("/", "\\/");
-                        String mappedMethod = method.replace(className, mappedClassName);
-                        h.set(0, mappedMethod);
+                .map(AnnotationValueHandle::get)
+                .filter(list -> list.size() == 1 && list.getFirst().startsWith("desc="))
+                .ifPresent(h -> {
+                    String method = h.getFirst();
+                    Matcher matcher = REGEX_DESC_PATTERN.matcher(method);
+                    if (matcher.matches()) {
+                        String className = matcher.group(1);
+                        String mapped = this.remapper.flatMappings.map(className.replace("\\/", "/"));
+                        if (mapped != null) {
+                            String mappedClassName = mapped.replace("/", "\\/");
+                            String mappedMethod = method.replace(className, mappedClassName);
+                            h.set(0, mappedMethod);
+                        }
                     }
-                }
-            });
-        // If remap has been set to false during compilation, we must manually map the annotation values ourselves instead of relying on the provided refmap
+                });
+        // If remap has been set to false during compilation, we must manually map the annotation values ourselves
+        // instead of relying on the provided refmap
         if (this.remapRefs || handle.<Boolean>getValue("remap").map(h -> !h.get()).orElse(false)) {
             postProcessRemapper.mapAnnotationValues(annotation.values);
         }
@@ -157,11 +194,9 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
         public Object mapAnnotationValue(Object obj) {
             if (obj instanceof AnnotationNode annotation) {
                 mapAnnotationValues(annotation.values);
-            }
-            else if (obj instanceof List list) {
+            } else if (obj instanceof List list) {
                 list.replaceAll(this::mapAnnotationValue);
-            }
-            else {
+            } else {
                 return mapValue(obj);
             }
             return obj;
@@ -174,14 +209,12 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
                     if (mapped != null) {
                         return 'L' + mapped + ';';
                     }
-                }
-                else if (str.matches(FQN_CLASS_NAME_PATTERN)) {
+                } else if (str.matches(FQN_CLASS_NAME_PATTERN)) {
                     String mapped = this.flatMappings.map(str.replace('.', '/'));
                     if (mapped != null) {
                         return mapped.replace('/', '.');
                     }
-                }
-                else if (str.matches(INTERNAL_CLASS_NAME_PATTERN)) {
+                } else if (str.matches(INTERNAL_CLASS_NAME_PATTERN)) {
                     String mapped = this.flatMappings.map(str);
                     if (mapped != null) {
                         return mapped;
@@ -191,11 +224,12 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
                 MethodQualifier qualifier = MethodQualifier.parse(str).orElse(null);
                 if (qualifier != null && qualifier.desc() != null) {
                     String owner = qualifier.owner() != null ? this.remapper.mapDesc(qualifier.owner()) : "";
-                    String name = qualifier.name() != null ? this.flatMappings.mapMethodOrDefault(qualifier.name(), qualifier.desc()) : "";
+                    String name = qualifier.name() != null
+                            ? this.flatMappings.mapMethodOrDefault(qualifier.name(), qualifier.desc())
+                            : "";
                     String desc = this.remapper.mapMethodDesc(qualifier.desc());
                     return owner + name + desc;
-                }
-                else {
+                } else {
                     Matcher fieldMatcher = FIELD_QUALIFIER_PATTERN.matcher(str);
                     if (fieldMatcher.matches()) {
                         String owner = fieldMatcher.group("owner");
@@ -204,7 +238,8 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
 
                         if (owner != null || name != null && (name.startsWith("field_") || name.startsWith("comp_"))) {
                             String mappedOwner = owner != null ? this.remapper.mapDesc(owner) : "";
-                            String mappedName = name != null ? this.flatMappings.mapField(name, desc != null ? desc : "") : "";
+                            String mappedName = Objects.requireNonNullElse(this.flatMappings.mapField(name, desc),
+                                    name);
 
                             return mappedOwner + mappedName + (desc != null ? ":" + this.remapper.mapDesc(desc) : "");
                         }
@@ -227,7 +262,8 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
 
         private final Map<String, Optional<IClassInfo>> classCache = new ConcurrentHashMap<>();
 
-        public IntermediaryClassProvider(ClassProvider upstream, IMappingFile forwardMapping, IMappingFile reverseMapping, Consumer<String> log) {
+        public IntermediaryClassProvider(ClassProvider upstream, IMappingFile forwardMapping,
+                IMappingFile reverseMapping, Consumer<String> log) {
             this.upstream = upstream;
             this.forwardMapping = forwardMapping;
             this.remapper = new EnhancedRemapper(upstream, reverseMapping, log);
@@ -236,7 +272,7 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
         @Override
         public Optional<? extends IClassInfo> getClass(String s) {
             return this.classCache.computeIfAbsent(s, this::computeClassInfo)
-                .or(() -> this.upstream.getClass(s));
+                    .or(() -> this.upstream.getClass(s));
         }
 
         @Override
@@ -247,14 +283,13 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
         private Optional<IClassInfo> computeClassInfo(String cls) {
             return getClassBytes(cls).map(data -> {
                 ClassReader reader = new ClassReader(data);
-                ClassWriter writer = new ClassWriter(0);
-                ClassRemapper remapper = new EnhancedClassRemapper(writer, this.remapper, null);
-                MixinTargetAnalyzer analyzer = new MixinTargetAnalyzer(Opcodes.ASM9, remapper);
+                ClassNode header = new ClassNode();
+                ClassVisitor visitor = this.remapper.createClassRemapper(header);
+                MixinTargetAnalyzer analyzer = new MixinTargetAnalyzer(Opcodes.ASM9, visitor);
                 reader.accept(analyzer, ClassReader.SKIP_CODE);
                 analyzer.targets.remove(cls);
 
-                byte[] remapped = writer.toByteArray();
-                IClassInfo info = new ClassProviderImpl.ClassInfo(remapped);
+                IClassInfo info = IClassInfo.fromClassNode(header);
                 return !analyzer.targets.isEmpty() ? new MixinClassInfo(info, analyzer.targets) : info;
             });
         }
@@ -268,7 +303,8 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
     public static class MixinAwareEnhancedRemapper extends EnhancedRemapper {
         private final IntermediateMapping flatMappings;
 
-        public MixinAwareEnhancedRemapper(ClassProvider classProvider, IMappingFile map, IntermediateMapping flatMappings, Consumer<String> log) {
+        public MixinAwareEnhancedRemapper(ClassProvider classProvider, IMappingFile map,
+                IntermediateMapping flatMappings, Consumer<String> log) {
             super(classProvider, map, log);
             this.flatMappings = flatMappings;
         }
@@ -288,19 +324,19 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
             if (fastMapped != null) {
                 return fastMapped;
             }
-            return this.classProvider.getClass(owner)
-                .map(cls -> {
-                    if (cls instanceof MixinClassInfo mcls) {
-                        for (String parent : mcls.computedParents()) {
-                            String mapped = super.mapFieldName(parent, name, descriptor);
-                            if (!name.equals(mapped)) {
-                                return mapped;
+            return getClassProvider().getClass(owner)
+                    .map(cls -> {
+                        if (cls instanceof MixinClassInfo mcls) {
+                            for (String parent : mcls.computedParents()) {
+                                String mapped = super.mapFieldName(parent, name, descriptor);
+                                if (!name.equals(mapped)) {
+                                    return mapped;
+                                }
                             }
                         }
-                    }
-                    return null;
-                })
-                .orElseGet(() -> super.mapFieldName(owner, name, descriptor));
+                        return null;
+                    })
+                    .orElseGet(() -> super.mapFieldName(owner, name, descriptor));
         }
 
         @Override
@@ -309,30 +345,33 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
             if (fastMapped != null) {
                 return fastMapped;
             }
-            return this.classProvider.getClass(owner)
-                .map(cls -> {
-                    // Handle methods belonging to interfaces added through @Implements
-                    if (cls instanceof MixinClassInfo && !name.startsWith("lambda$")) {
-                        int interfacePrefix = name.indexOf("$");
-                        if (interfacePrefix > -1 && name.lastIndexOf("$") == interfacePrefix) {
-                            String actualName = name.substring(interfacePrefix + 1);
-                            String fastMappedLambda = this.flatMappings.mapMethod(actualName, descriptor);
-                            String mapped = fastMappedLambda != null ? fastMappedLambda : mapMethodName(owner, actualName, descriptor);
-                            return name.substring(0, interfacePrefix + 1) + mapped;
-                        }
-                        if (name.matches(ACCESSOR_METHOD_PATTERN)) {
-                            AccessorInfo.AccessorName accessorName = AccessorInfo.AccessorName.of(name);
-                            if (accessorName != null) {
-                                String mapped = this.flatMappings.mapMethod(accessorName.name, descriptor);
-                                if (mapped != null) {
-                                    return accessorName.prefix + mapped.substring(0, 1).toUpperCase() + mapped.substring(1);
+            return getClassProvider().getClass(owner)
+                    .map(cls -> {
+                        // Handle methods belonging to interfaces added through @Implements
+                        if (cls instanceof MixinClassInfo && !name.startsWith("lambda$")) {
+                            int interfacePrefix = name.indexOf("$");
+                            if (interfacePrefix > -1 && name.lastIndexOf("$") == interfacePrefix) {
+                                String actualName = name.substring(interfacePrefix + 1);
+                                String fastMappedLambda = this.flatMappings.mapMethod(actualName, descriptor);
+                                String mapped = fastMappedLambda != null
+                                        ? fastMappedLambda
+                                        : mapMethodName(owner, actualName, descriptor);
+                                return name.substring(0, interfacePrefix + 1) + mapped;
+                            }
+                            if (name.matches(ACCESSOR_METHOD_PATTERN)) {
+                                AccessorInfo.AccessorName accessorName = AccessorInfo.AccessorName.of(name);
+                                if (accessorName != null) {
+                                    String mapped = this.flatMappings.mapMethod(accessorName.name, descriptor);
+                                    if (mapped != null) {
+                                        return accessorName.prefix + mapped.substring(0, 1).toUpperCase()
+                                                + mapped.substring(1);
+                                    }
                                 }
                             }
                         }
-                    }
-                    return null;
-                })
-                .orElseGet(() -> super.mapMethodName(owner, name, descriptor));
+                        return null;
+                    })
+                    .orElseGet(() -> super.mapMethodName(owner, name, descriptor));
         }
 
         @Override
@@ -359,7 +398,8 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
         private final Set<String> targets;
         private final String attributeName;
 
-        public MixinAnnotationVisitor(int api, AnnotationVisitor annotationVisitor, Set<String> targets, String attributeName) {
+        public MixinAnnotationVisitor(int api, AnnotationVisitor annotationVisitor, Set<String> targets,
+                String attributeName) {
             super(api, annotationVisitor);
 
             this.targets = targets;
@@ -380,21 +420,47 @@ public final class OptimizedRenamingTransformer extends RenamingTransformer {
         }
     }
 
-    private record MixinClassInfo(ClassProvider.IClassInfo wrapped, Set<String> computedParents) implements ClassProvider.IClassInfo {
+    private record MixinClassInfo(ClassProvider.IClassInfo wrapped,
+            Set<String> computedParents) implements ClassProvider.IClassInfo {
         // Hacky way to "inject" members from the computed parent while preserving the real ones
         @Override
         public Collection<String> getInterfaces() {
             return Stream.concat(this.wrapped.getInterfaces().stream(), this.computedParents.stream()).toList();
         }
 
-        //@formatter:off
-        @Override public int getAccess() {return this.wrapped.getAccess();}
-        @Override public String getName() {return this.wrapped.getName();}
-        @Override public @Nullable String getSuper() {return this.wrapped.getSuper();}
-        @Override public Collection<? extends ClassProvider.IFieldInfo> getFields() {return this.wrapped.getFields();}
-        @Override public Optional<? extends ClassProvider.IFieldInfo> getField(String name) {return this.wrapped.getField(name);}
-        @Override public Collection<? extends ClassProvider.IMethodInfo> getMethods() {return this.wrapped.getMethods();}
-        @Override public Optional<? extends ClassProvider.IMethodInfo> getMethod(String name, String desc) {return this.wrapped.getMethod(name, desc);}
-        //@formatter:on
+        @Override
+        public int getAccess() {
+            return this.wrapped.getAccess();
+        }
+
+        @Override
+        public String getName() {
+            return this.wrapped.getName();
+        }
+
+        @Override
+        public @Nullable String getSuper() {
+            return this.wrapped.getSuper();
+        }
+
+        @Override
+        public Collection<? extends ClassProvider.IFieldInfo> getFields() {
+            return this.wrapped.getFields();
+        }
+
+        @Override
+        public Optional<? extends ClassProvider.IFieldInfo> getField(String name) {
+            return this.wrapped.getField(name);
+        }
+
+        @Override
+        public Collection<? extends ClassProvider.IMethodInfo> getMethods() {
+            return this.wrapped.getMethods();
+        }
+
+        @Override
+        public Optional<? extends ClassProvider.IMethodInfo> getMethod(String name, String desc) {
+            return this.wrapped.getMethod(name, desc);
+        }
     }
 }

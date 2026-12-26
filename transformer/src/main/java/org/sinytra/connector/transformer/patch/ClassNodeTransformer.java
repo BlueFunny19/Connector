@@ -1,12 +1,14 @@
 package org.sinytra.connector.transformer.patch;
 
-import net.minecraftforge.fart.api.Transformer;
+import java.util.List;
+
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.ClassNode;
-import org.sinytra.adapter.env.ctx.PatchResult;
 
-import java.util.List;
+import net.neoforged.art.api.Transformer;
+
+import org.sinytra.adapter.env.ctx.PatchResult;
 
 public class ClassNodeTransformer implements Transformer {
     private final List<ClassProcessor> processors;
@@ -28,7 +30,8 @@ public class ClassNodeTransformer implements Transformer {
         }
 
         if (patchResult != PatchResult.PASS) {
-            ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS | (patchResult == PatchResult.COMPUTE_FRAMES ? ClassWriter.COMPUTE_FRAMES : 0));
+            ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS
+                    | (patchResult == PatchResult.COMPUTE_FRAMES ? ClassWriter.COMPUTE_FRAMES : 0));
             node.accept(writer);
             return ClassEntry.create(entry.getName(), entry.getTime(), writer.toByteArray());
         }

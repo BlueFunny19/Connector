@@ -1,13 +1,27 @@
 package org.sinytra.connector.transformer.transform;
 
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.rethrowConsumer;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.stream.Stream;
+
 import com.google.gson.*;
 import com.mojang.logging.LogUtils;
-import net.minecraftforge.fart.api.Transformer;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.slf4j.Logger;
+
+import net.neoforged.art.api.Transformer;
+
 import org.sinytra.adapter.env.ctx.MixinClassGenerator;
 import org.sinytra.adapter.env.ctx.PatchContext;
 import org.sinytra.adapter.env.ctx.PatchEnvironment;
@@ -20,18 +34,6 @@ import org.sinytra.adapter.transform.patch.MethodPatch;
 import org.sinytra.adapter.types.FieldTypeUsageTransformer;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.patch.EnvironmentStripperTransformer;
-import org.slf4j.Logger;
-
-import java.io.IOException;
-import java.io.Reader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.stream.Stream;
-
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.rethrowConsumer;
 
 public class MixinPatchTransformer implements Transformer {
     private static final List<MethodPatch> PRIORITY_PATCHES = MixinPatches.getPriorityPatches();
@@ -47,26 +49,29 @@ public class MixinPatchTransformer implements Transformer {
     // Applied to mixins only
     private final Patcher patcher;
 
-    public MixinPatchTransformer(TransformerEnvironment runtimeEnvironment, PatchEnvironment environment, List<? extends MethodPatch> extraPatches, @Nullable Collection<String> transformMixinClasses) {
+    public MixinPatchTransformer(TransformerEnvironment runtimeEnvironment, PatchEnvironment environment,
+            List<? extends MethodPatch> extraPatches, @Nullable Collection<String> transformMixinClasses) {
         this.environment = environment;
         this.transformMixinClasses = transformMixinClasses;
 
         this.classTransforms = List.of(
-            new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType()),
-            new FieldTypeUsageTransformer()
-        );
-        
+                new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType()),
+                new FieldTypeUsageTransformer());
+
         List<MethodPatch> allPatches = Stream.of(PRIORITY_PATCHES, extraPatches, PATCHES)
-            .<MethodPatch>flatMap(Collection::stream)
-            .toList();
+                .<MethodPatch>flatMap(Collection::stream)
+                .toList();
         this.patcher = Patcher.builder(this.environment)
-            .classTransformers(DynamicPatches.CLASS_PATCHES)
-            .methodTransformers(DynamicPatches.methodTransformers(allPatches))
-            .build();
+                .classTransformers(DynamicPatches.CLASS_PATCHES)
+                .methodTransformers(DynamicPatches.methodTransformers(allPatches))
+                .build();
     }
 
-    public void finalize(Path zipRoot, Collection<String> configs, Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles, Set<String> dirtyRefmaps) throws IOException {
-        Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses = this.environment.classGenerator().getGeneratedMixinClasses();
+    public void finalize(Path zipRoot, Collection<String> configs,
+            Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles, Set<String> dirtyRefmaps)
+            throws IOException {
+        Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses = this.environment.classGenerator()
+                .getGeneratedMixinClasses();
         if (!generatedMixinClasses.isEmpty()) {
             for (String config : configs) {
                 Path entry = zipRoot.resolve(config);
@@ -76,14 +81,18 @@ public class MixinPatchTransformer implements Transformer {
                         JsonObject json = element.getAsJsonObject();
                         if (json.has("package")) {
                             String pkg = json.get("package").getAsString();
-                            Map<String, MixinClassGenerator.GeneratedClass> mixins = getMixinsInPackage(pkg, generatedMixinClasses);
+                            Map<String, MixinClassGenerator.GeneratedClass> mixins = getMixinsInPackage(pkg,
+                                    generatedMixinClasses);
                             if (!mixins.isEmpty()) {
-                                JsonArray jsonMixins = json.has("mixins") ? json.get("mixins").getAsJsonArray() : new JsonArray();
+                                JsonArray jsonMixins = json.has("mixins")
+                                        ? json.get("mixins").getAsJsonArray()
+                                        : new JsonArray();
                                 LOGGER.info("Adding {} mixins to config {}", mixins.size(), config);
                                 mixins.keySet().forEach(jsonMixins::add);
                                 json.add("mixins", jsonMixins);
 
-                                String output = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(json);
+                                String output = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()
+                                        .toJson(json);
                                 Files.writeString(entry, output, StandardCharsets.UTF_8);
 
                                 // Update refmap
@@ -93,7 +102,8 @@ public class MixinPatchTransformer implements Transformer {
                                         MappingAwareReferenceMapper.SimpleRefmap refmap = refmapFiles.get(refmapName);
                                         Path path = zipRoot.resolve(refmapName);
                                         if (Files.exists(path)) {
-                                            String refmapString = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(refmap);
+                                            String refmapString = new GsonBuilder().disableHtmlEscaping()
+                                                    .setPrettyPrinting().create().toJson(refmap);
                                             Files.writeString(path, refmapString, StandardCharsets.UTF_8);
                                         }
                                     }
@@ -111,29 +121,31 @@ public class MixinPatchTransformer implements Transformer {
         if (Files.exists(services)) {
             try (Stream<Path> stream = Files.walk(services)) {
                 stream
-                    .filter(Files::isRegularFile)
-                    .forEach(rethrowConsumer(path -> {
-                        String serviceName = path.getFileName().toString();
-                        List<String> providers = Files.readAllLines(path);
-                        List<String> existingProviders = providers.stream()
-                            .filter(cls -> Files.exists(zipRoot.resolve(cls.replace('.', '/') + ".class")))
-                            .toList();
-                        int diff = providers.size() - existingProviders.size();
-                        if (diff > 0) {
-                            LOGGER.debug("Removing {} nonexistent service providers for service {}", diff, serviceName);
-                            if (existingProviders.isEmpty()) {
-                                Files.delete(path);
-                            } else {
-                                String newText = String.join("\n", existingProviders);
-                                Files.writeString(path, newText, StandardCharsets.UTF_8);
+                        .filter(Files::isRegularFile)
+                        .forEach(rethrowConsumer(path -> {
+                            String serviceName = path.getFileName().toString();
+                            List<String> providers = Files.readAllLines(path);
+                            List<String> existingProviders = providers.stream()
+                                    .filter(cls -> Files.exists(zipRoot.resolve(cls.replace('.', '/') + ".class")))
+                                    .toList();
+                            int diff = providers.size() - existingProviders.size();
+                            if (diff > 0) {
+                                LOGGER.debug("Removing {} nonexistent service providers for service {}", diff,
+                                        serviceName);
+                                if (existingProviders.isEmpty()) {
+                                    Files.delete(path);
+                                } else {
+                                    String newText = String.join("\n", existingProviders);
+                                    Files.writeString(path, newText, StandardCharsets.UTF_8);
+                                }
                             }
-                        }
-                    }));
+                        }));
             }
         }
     }
 
-    private Map<String, MixinClassGenerator.GeneratedClass> getMixinsInPackage(String mixinPackage, Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses) {
+    private Map<String, MixinClassGenerator.GeneratedClass> getMixinsInPackage(String mixinPackage,
+            Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses) {
         Map<String, MixinClassGenerator.GeneratedClass> classes = new HashMap<>();
         for (Map.Entry<String, MixinClassGenerator.GeneratedClass> entry : generatedMixinClasses.entrySet()) {
             String name = entry.getKey();
@@ -158,19 +170,24 @@ public class MixinPatchTransformer implements Transformer {
 
         // Some mods generate their mixin configs at runtime, therefore we must scan all classes
         // regardless of whether they're listed in present config files (see Andromeda)
-        if (isMixinClass(node) && (this.transformMixinClasses == null || this.transformMixinClasses.contains(className))) {
+        if (isMixinClass(node)
+                && (this.transformMixinClasses == null || this.transformMixinClasses.contains(className))) {
             PatchResult txResult = this.patcher.process(node);
             patchResult = patchResult.or(txResult);
         } else {
             for (ClassTransformer transform : this.classTransforms) {
-                patchResult = patchResult.or(transform.apply(node, null, PatchContext.create(node, List.of(), this.environment)));
+                patchResult = patchResult
+                        .or(transform.apply(node, null, PatchContext.create(node, List.of(), this.environment)));
             }
         }
 
         // TODO if a mixin method is extracted, roll back the status from compute frames to apply,
         // Alternatively, change the order of patches so that extractmixin comes first
         if (patchResult != PatchResult.PASS) {
-            ClassWriter writer = new InheritingClassWriter(ClassWriter.COMPUTE_MAXS | (patchResult == PatchResult.COMPUTE_FRAMES ? ClassWriter.COMPUTE_FRAMES : 0), this.environment);
+            ClassWriter writer = new InheritingClassWriter(
+                    ClassWriter.COMPUTE_MAXS
+                            | (patchResult == PatchResult.COMPUTE_FRAMES ? ClassWriter.COMPUTE_FRAMES : 0),
+                    this.environment);
             node.accept(writer);
             return ClassEntry.create(entry.getName(), entry.getTime(), writer.toByteArray());
         }

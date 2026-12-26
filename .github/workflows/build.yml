@@ -9,10 +9,28 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: connector
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          path: connector
+
+      - uses: actions/checkout@v5
+        with:
+          repository: BlueFunny19/AutoRenamingTool
+          ref: neoforge/1.21.1
+          fetch-depth: 0
+          path: auto-renaming-tool
+
+      - uses: actions/checkout@v5
+        with:
+          repository: BlueFunny19/ForgifiedFabricLoader
+          ref: neoforge/1.21.1
+          fetch-depth: 0
+          path: forgified-fabric-loader
 
       - uses: actions/setup-java@v5
         with:
@@ -23,7 +41,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build and test
-        run: ./gradlew clean build runGameTestServer publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+        run: >
+          ./gradlew clean build runGameTestServer publishToMavenLocal
+          :auto-renaming-tool:check :forgified-fabric-loader:check
+          --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
 
       - name: Verify Fabric game tests ran
         run: |
@@ -34,7 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nightly mod jar
-          path: build/libs/*-full.jar
+          path: connector/build/libs/*-full.jar
           if-no-files-found: error
 
       - name: Upload Maven artifacts
@@ -50,6 +71,8 @@ jobs:
         with:
           name: verification
           path: |
-            build/reports/tests/
-            transformer/build/reports/tests/
-            build/gametest/logs/latest.log
+            connector/build/reports/tests/
+            connector/transformer/build/reports/tests/
+            connector/build/gametest/logs/latest.log
+            auto-renaming-tool/build/reports/tests/
+            forgified-fabric-loader/build/reports/tests/

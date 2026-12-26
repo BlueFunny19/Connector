@@ -30,6 +30,8 @@ class DistributionTest {
         try (var jar = new JarFile(DISTRIBUTION)) {
             assertNull(jar.getEntry(MOD_CLASS));
             assertNull(jar.getEntry(MIXINS));
+            assertNotNull(jar.getEntry("net/neoforged/art/api/Transformer.class"));
+            assertNull(jar.getEntry("reloc/net/minecraftforge/fart/api/Transformer.class"));
             assertNotNull(jar.getEntry("mappings.tsrg"));
             assertNotNull(jar.getEntry("mappings/mappings.tiny"));
 

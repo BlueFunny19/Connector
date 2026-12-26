@@ -48,7 +48,7 @@ dependencies {
     implementation(libs.log4j.core)
     implementation(libs.log4j.slf4j)
     implementation(libs.adapter.core)
-    implementation(libs.forge.auto.renaming.tool) {
+    implementation(libs.auto.renaming.tool) {
         isTransitive = false
     }
     implementation(libs.forgified.fabric.loader)

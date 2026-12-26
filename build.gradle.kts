@@ -85,6 +85,7 @@ allprojects {
 
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
+            workingDir = project.layout.buildDirectory.get().asFile
         }
     }
 }
@@ -180,7 +181,7 @@ repositories {
 dependencies {
     shade(libs.forgified.fabric.loader)
     shade(libs.classtweaker) { isTransitive = false }
-    shade(libs.forge.auto.renaming.tool) { isTransitive = false }
+    shade(libs.auto.renaming.tool) { isTransitive = false }
     shade(libs.adapter.core) { isTransitive = false }
     shade(project(":transformer")) { isTransitive = false }
 
@@ -235,8 +236,7 @@ val fullJar by tasks.registering(ShadowJar::class) {
         depsJar.archiveFile.map(::zipTree),
         tasks.jar.flatMap { it.archiveFile.map(::zipTree) })
     mergeServiceFiles() // Relocate services
-    relocate("net.minecraftforge.fart", "reloc.net.minecraftforge.fart")
-    relocate("net.minecraftforge.srgutils", "reloc.net.minecraftforge.srgutils")
+    relocate("net.neoforged.srgutils", "reloc.net.neoforged.srgutils")
     relocate("net.fabricmc.classtweaker", "reloc.net.fabricmc.classtweaker")
     relocate("org.sat4j", "reloc.org.sat4j")
     relocate("net.bytebuddy", "reloc.net.bytebuddy")

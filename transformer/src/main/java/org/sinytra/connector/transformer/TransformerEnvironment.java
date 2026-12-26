@@ -1,19 +1,21 @@
 package org.sinytra.connector.transformer;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Supplier;
+
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.VersionOverrides;
-import net.minecraftforge.fart.api.ClassProvider;
 import org.jetbrains.annotations.Nullable;
+
+import net.neoforged.art.api.ClassProvider;
+
 import org.sinytra.adapter.util.provider.ClassLookup;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.function.Supplier;
 
 public interface TransformerEnvironment {
     Path getAuditReportPath();

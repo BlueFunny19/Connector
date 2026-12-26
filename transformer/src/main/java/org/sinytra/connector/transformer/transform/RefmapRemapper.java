@@ -1,11 +1,5 @@
 package org.sinytra.connector.transformer.transform;
 
-import com.google.gson.Gson;
-import com.mojang.logging.LogUtils;
-import net.minecraftforge.fart.api.Transformer;
-import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
-
 import java.io.*;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -16,16 +10,27 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.google.gson.Gson;
+import com.mojang.logging.LogUtils;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+import net.neoforged.art.api.Transformer;
+
 public class RefmapRemapper implements Transformer {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new Gson();
     private static final String INTERMEDIARY_MAPPING_ENV = "named:intermediary";
     private static final String MOJ_MAPPING_ENV = "mojang";
 
-    public record RefmapFiles(MappingAwareReferenceMapper.SimpleRefmap merged, Map<String, MappingAwareReferenceMapper.SimpleRefmap> files) {}
+    public record RefmapFiles(MappingAwareReferenceMapper.SimpleRefmap merged,
+            Map<String, MappingAwareReferenceMapper.SimpleRefmap> files) {
+    }
 
-    public static RefmapFiles processRefmaps(Path input, Collection<String> refmaps, MappingAwareReferenceMapper remapper, List<Path> libs) throws IOException {
-        MappingAwareReferenceMapper.SimpleRefmap results = new MappingAwareReferenceMapper.SimpleRefmap(Map.of(), Map.of());
+    public static RefmapFiles processRefmaps(Path input, Collection<String> refmaps,
+            MappingAwareReferenceMapper remapper, List<Path> libs) throws IOException {
+        MappingAwareReferenceMapper.SimpleRefmap results = new MappingAwareReferenceMapper.SimpleRefmap(Map.of(),
+                Map.of());
         Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles = new HashMap<>();
         try (FileSystem fs = FileSystems.newFileSystem(input)) {
             for (String refmap : refmaps) {
@@ -38,8 +43,7 @@ public class RefmapRemapper implements Transformer {
                     MappingAwareReferenceMapper.SimpleRefmap remapped = remapRefmapInPlace(data, remapper);
                     refmapFiles.put(refmap, remapped);
                     results = results.merge(remapped);
-                }
-                else {
+                } else {
                     LOGGER.warn("Refmap remapper could not find refmap file {}", refmap);
                 }
             }
@@ -97,9 +101,11 @@ public class RefmapRemapper implements Transformer {
         return entry;
     }
 
-    private static MappingAwareReferenceMapper.SimpleRefmap remapRefmapInPlace(byte[] data, MappingAwareReferenceMapper remapper) {
+    private static MappingAwareReferenceMapper.SimpleRefmap remapRefmapInPlace(byte[] data,
+            MappingAwareReferenceMapper remapper) {
         Reader reader = new InputStreamReader(new ByteArrayInputStream(data));
-        MappingAwareReferenceMapper.SimpleRefmap simpleRefmap = GSON.fromJson(reader, MappingAwareReferenceMapper.SimpleRefmap.class);
+        MappingAwareReferenceMapper.SimpleRefmap simpleRefmap = GSON.fromJson(reader,
+                MappingAwareReferenceMapper.SimpleRefmap.class);
         Map<String, String> replacements = Map.of(INTERMEDIARY_MAPPING_ENV, MOJ_MAPPING_ENV);
         return remapper.remap(simpleRefmap, replacements);
     }

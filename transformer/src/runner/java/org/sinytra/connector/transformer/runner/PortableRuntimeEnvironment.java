@@ -1,23 +1,25 @@
 package org.sinytra.connector.transformer.runner;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Supplier;
+
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.VersionOverrides;
-import net.minecraftforge.fart.api.ClassProvider;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.FabricUtil;
+import org.spongepowered.asm.service.MixinService;
+
+import net.neoforged.art.api.ClassProvider;
+
 import org.sinytra.adapter.util.provider.ClassLookup;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.jar.SimpleClassLookup;
 import org.sinytra.connector.transformer.runner.runtime.MixinServiceProbe;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
-import org.spongepowered.asm.mixin.FabricUtil;
-import org.spongepowered.asm.service.MixinService;
-
-import java.nio.file.Path;
-import java.util.List;
-import java.util.function.Supplier;
 
 public class PortableRuntimeEnvironment implements TransformerEnvironment {
     private static final VersionOverrides VERSION_OVERRIDES = new VersionOverrides();
@@ -29,7 +31,8 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
     private final Path generatedJarPath;
     private final String mappedSuffix;
 
-    public PortableRuntimeEnvironment(Path outputDir, Path auditLogPath, Path cleanPath, Path generatedJarPath, String gameVersion) {
+    public PortableRuntimeEnvironment(Path outputDir, Path auditLogPath, Path cleanPath, Path generatedJarPath,
+            String gameVersion) {
         this.outputDir = outputDir;
         this.auditLogPath = auditLogPath;
         this.cleanPath = cleanPath;

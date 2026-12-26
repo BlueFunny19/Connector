@@ -1,10 +1,10 @@
 package org.sinytra.connector.transformer.transform;
 
-import net.minecraftforge.fart.api.Transformer;
-
 import java.io.*;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
+
+import net.neoforged.art.api.Transformer;
 
 public class JarSignatureStripper implements Transformer {
     @Override

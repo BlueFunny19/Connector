@@ -7,9 +7,9 @@ parchment-mc = "1.21.1"
 adapter-core = "2.0.43+1.21.1"
 adapter-runtime = "1.0.0+1.21.1"
 classtweaker = "0.3.0"
-forge-auto-renaming-tool = "1.0.14"
+auto-renaming-tool = "2.0.23-bf.1"
 forgified-fabric-api = "0.116.15+2.3.6+1.21.1"
-forgified-fabric-loader = "2.5.70+0.19.3+1.21.1"
+forgified-fabric-loader = "2.5.70-bf.1+0.19.5+1.21.1"
 
 moddev = "2.0.140"
 shadow = "9.3.1"
@@ -32,7 +32,7 @@ picocli = "4.7.7"
 adapter-core = { module = "org.sinytra.adapter:core", version.ref = "adapter-core" }
 adapter-runtime = { module = "org.sinytra.adapter:runtime", version.ref = "adapter-runtime" }
 classtweaker = { module = "net.fabricmc:class-tweaker", version.ref = "classtweaker" }
-forge-auto-renaming-tool = { module = "org.sinytra:ForgeAutoRenamingTool", version.ref = "forge-auto-renaming-tool" }
+auto-renaming-tool = { module = "org.sinytra:AutoRenamingTool", version.ref = "auto-renaming-tool" }
 forgified-fabric-api = { module = "org.sinytra.forgified-fabric-api:forgified-fabric-api", version.ref = "forgified-fabric-api" }
 forgified-fabric-loader = { module = "org.sinytra:forgified-fabric-loader", version.ref = "forgified-fabric-loader" }
 

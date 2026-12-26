@@ -1,19 +1,21 @@
 package org.sinytra.connector.transformer.patch;
 
-import net.minecraftforge.srgutils.IMappingFile;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
+
+import net.neoforged.srgutils.IMappingFile;
+
 import org.sinytra.adapter.analysis.method.MethodAnalyzer;
 import org.sinytra.adapter.env.ctx.PatchResult;
 import org.sinytra.connector.transformer.jar.IntermediateMapping;
-
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
 
 public class ReflectionRenamingTransformer implements ClassNodeTransformer.ClassProcessor {
     private final IMappingFile mappingFile;
@@ -28,7 +30,8 @@ public class ReflectionRenamingTransformer implements ClassNodeTransformer.Class
     public PatchResult process(ClassNode node) {
         boolean applied = false;
         for (MethodNode method : node.methods) {
-            ReflectionRemapperInterpreter interpreter = new ReflectionRemapperInterpreter(Opcodes.ASM9, this.mappingFile, this.flatMappings);
+            ReflectionRemapperInterpreter interpreter = new ReflectionRemapperInterpreter(Opcodes.ASM9,
+                    this.mappingFile, this.flatMappings);
             MethodAnalyzer.analyzeInterpretMethod(method, interpreter);
             applied |= interpreter.remapApplied();
         }
@@ -59,7 +62,8 @@ public class ReflectionRenamingTransformer implements ClassNodeTransformer.Class
                 this.seen.add(methodInsn);
                 // Try to remap reflection method call args
                 Type[] args = Type.getArgumentTypes(methodInsn.desc);
-                if (args.length >= 3 && STR_TYPE.equals(args[0]) && STR_TYPE.equals(args[1]) && STR_TYPE.equals(args[2]) && values.size() >= 3) {
+                if (args.length >= 3 && STR_TYPE.equals(args[0]) && STR_TYPE.equals(args[1]) && STR_TYPE.equals(args[2])
+                        && values.size() >= 3) {
                     LdcInsnNode ownerInsn = getSingleLDCString(values.get(0));
                     LdcInsnNode nameInsn = getSingleLDCString(values.get(1));
                     LdcInsnNode descInsn = getSingleLDCString(values.get(2));
@@ -71,15 +75,18 @@ public class ReflectionRenamingTransformer implements ClassNodeTransformer.Class
                             String desc = (String) descInsn.cst;
                             IMappingFile.IMethod mtd = cls.getMethod(name, desc);
                             if (mtd != null) {
-                                ownerInsn.cst = owner.contains(".") ? cls.getMapped().replace('/', '.') : cls.getMapped();
+                                ownerInsn.cst = owner.contains(".")
+                                        ? cls.getMapped().replace('/', '.')
+                                        : cls.getMapped();
                                 nameInsn.cst = mtd.getMapped();
                                 descInsn.cst = mtd.getMappedDescriptor();
                                 this.remapApplied = true;
-                            }
-                            else {
+                            } else {
                                 String mappedName = this.fastMappings.mapMethod(name, desc);
                                 if (mappedName != null) {
-                                    ownerInsn.cst = owner.contains(".") ? cls.getMapped().replace('/', '.') : cls.getMapped();
+                                    ownerInsn.cst = owner.contains(".")
+                                            ? cls.getMapped().replace('/', '.')
+                                            : cls.getMapped();
                                     nameInsn.cst = mappedName;
                                     descInsn.cst = this.mappings.remapDescriptor(desc);
                                     this.remapApplied = true;
@@ -94,7 +101,8 @@ public class ReflectionRenamingTransformer implements ClassNodeTransformer.Class
 
         @Nullable
         private static LdcInsnNode getSingleLDCString(SourceValue value) {
-            return value.insns.size() == 1 && value.insns.iterator().next() instanceof LdcInsnNode ldc && ldc.cst instanceof String ? ldc : null;
+            return value.insns.size() == 1 && value.insns.iterator().next() instanceof LdcInsnNode ldc
+                    && ldc.cst instanceof String ? ldc : null;
         }
     }
 }

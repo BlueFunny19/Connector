@@ -1,35 +1,6 @@
 package org.sinytra.connector.locator.transform;
 
-import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.impl.metadata.DependencyOverrides;
-import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
-import net.fabricmc.loader.impl.metadata.VersionOverrides;
-import net.minecraftforge.fart.api.ClassProvider;
-import net.neoforged.fml.ModLoadingException;
-import net.neoforged.fml.ModLoadingIssue;
-import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.fml.loading.FMLLoader;
-import net.neoforged.fml.loading.LibraryFinder;
-import net.neoforged.fml.loading.MavenCoordinate;
-import net.neoforged.fml.loading.progress.ProgressMeter;
-import net.neoforged.fml.loading.progress.StartupNotificationManager;
-import net.neoforged.neoforgespi.locating.IModFile;
-import org.jetbrains.annotations.Nullable;
-import org.sinytra.adapter.util.provider.ClassLookup;
-import org.sinytra.adapter.util.provider.ZipClassLookup;
-import org.sinytra.connector.ConnectorEarlyLoader;
-import org.sinytra.connector.locator.ConnectorFabricModMetadata;
-import org.sinytra.connector.locator.DependencyResolver;
-import org.sinytra.connector.locator.EmbeddedDependencies;
-import org.sinytra.connector.service.FabricMixinBootstrap;
-import org.sinytra.connector.transformer.TransformerEnvironment;
-import org.sinytra.connector.transformer.jar.SimpleClassLookup;
-import org.sinytra.connector.transformer.transform.TransformProgressMeter;
-import org.sinytra.connector.util.ConnectorUtil;
-import org.spongepowered.asm.launch.MixinLaunchPluginLegacy;
-import org.spongepowered.asm.service.MixinService;
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -42,14 +13,49 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.zip.ZipFile;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.impl.metadata.DependencyOverrides;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import net.fabricmc.loader.impl.metadata.VersionOverrides;
+import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.launch.MixinLaunchPluginLegacy;
+import org.spongepowered.asm.service.MixinService;
+
+import net.neoforged.art.api.ClassProvider;
+import net.neoforged.fml.ModLoadingException;
+import net.neoforged.fml.ModLoadingIssue;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLLoader;
+import net.neoforged.fml.loading.LibraryFinder;
+import net.neoforged.fml.loading.MavenCoordinate;
+import net.neoforged.fml.loading.progress.ProgressMeter;
+import net.neoforged.fml.loading.progress.StartupNotificationManager;
+import net.neoforged.neoforgespi.locating.IModFile;
+
+import org.sinytra.adapter.util.provider.ClassLookup;
+import org.sinytra.adapter.util.provider.ZipClassLookup;
+import org.sinytra.connector.ConnectorEarlyLoader;
+import org.sinytra.connector.locator.ConnectorFabricModMetadata;
+import org.sinytra.connector.locator.DependencyResolver;
+import org.sinytra.connector.locator.EmbeddedDependencies;
+import org.sinytra.connector.service.FabricMixinBootstrap;
+import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.jar.SimpleClassLookup;
+import org.sinytra.connector.transformer.transform.TransformProgressMeter;
+import org.sinytra.connector.util.ConnectorUtil;
 
 public class ConnectorTransformerEnvironment implements TransformerEnvironment {
-    // Keep this outside of BytecodeFixerUpperFrontend to prevent unnecessary static init of patches when we only need the jar path
-    private static final Path GENERATED_JAR_PATH = ConnectorUtil.CONNECTOR_FOLDER.resolve("adapter/adapter_generated_mixins.jar");
+    // Keep this outside of BytecodeFixerUpperFrontend to prevent unnecessary static init of patches when we only need
+    // the jar path
+    private static final Path GENERATED_JAR_PATH = ConnectorUtil.CONNECTOR_FOLDER
+            .resolve("adapter/adapter_generated_mixins.jar");
     private static final Path AUDIT_REPORT_PATH = ConnectorUtil.CONNECTOR_FOLDER.resolve("patch_audit.txt");
     private static final String MAPPED_SUFFIX = "_mapped_moj_" + FMLLoader.versionInfo().mcVersion();
-    private static final VarHandle TRANSFORMER_LOADER_FIELD = uncheck(() -> MethodHandles.privateLookupIn(MixinLaunchPluginLegacy.class, MethodHandles.lookup()).findVarHandle(MixinLaunchPluginLegacy.class, "transformerLoader", ILaunchPluginService.ITransformerLoader.class));
+    private static final VarHandle TRANSFORMER_LOADER_FIELD = uncheck(
+            () -> MethodHandles.privateLookupIn(MixinLaunchPluginLegacy.class, MethodHandles.lookup()).findVarHandle(
+                    MixinLaunchPluginLegacy.class, "transformerLoader", ILaunchPluginService.ITransformerLoader.class));
 
     private final Collection<IModFile> loadedModFiles;
 
@@ -71,19 +77,21 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
     public ClassLookup getCleanClassLookup() {
         String mcAndNeoFormVersion = FMLLoader.versionInfo().mcAndNeoFormVersion();
         if (FMLEnvironment.production) {
-            MavenCoordinate coords = new MavenCoordinate("net.minecraft", FMLEnvironment.dist.isClient() ? "client" : "server", "", "srg", mcAndNeoFormVersion);
+            MavenCoordinate coords = new MavenCoordinate("net.minecraft",
+                    FMLEnvironment.dist.isClient() ? "client" : "server", "", "srg", mcAndNeoFormVersion);
             Path path = LibraryFinder.findPathForMaven(coords);
             if (!Files.exists(path)) {
-                throw new ModLoadingException(ModLoadingIssue.error("fml.modloadingissue.corrupted_installation").withAffectedPath(path));
+                throw new ModLoadingException(
+                        ModLoadingIssue.error("fml.modloadingissue.corrupted_installation").withAffectedPath(path));
             }
             ZipFile zipFile = uncheck(() -> new ZipFile(path.toFile()));
             return new ZipClassLookup(zipFile);
         } else {
             // Search for system property
             Path cleanPath = Optional.ofNullable(System.getProperty("connector.clean.path"))
-                .map(Path::of)
-                .filter(Files::exists)
-                .orElseThrow(() -> new RuntimeException("Could not determine clean minecraft artifact path"));
+                    .map(Path::of)
+                    .filter(Files::exists)
+                    .orElseThrow(() -> new RuntimeException("Could not determine clean minecraft artifact path"));
             return new SimpleClassLookup(ClassProvider.fromPaths(cleanPath));
         }
     }

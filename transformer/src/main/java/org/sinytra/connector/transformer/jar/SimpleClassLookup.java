@@ -1,13 +1,15 @@
 package org.sinytra.connector.transformer.jar;
 
-import net.minecraftforge.fart.api.ClassProvider;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.ClassNode;
-import org.sinytra.adapter.util.provider.ClassLookup;
-
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+
+import net.neoforged.art.api.ClassProvider;
+
+import org.sinytra.adapter.util.provider.ClassLookup;
 
 public class SimpleClassLookup implements ClassLookup {
     private final ClassProvider upstream;
@@ -21,11 +23,11 @@ public class SimpleClassLookup implements ClassLookup {
     @Override
     public Optional<ClassNode> getClass(String name) {
         return this.classCache.computeIfAbsent(name, s -> this.upstream.getClassBytes(name)
-            .map(data -> {
-                ClassReader reader = new ClassReader(data);
-                ClassNode node = new ClassNode();
-                reader.accept(node, 0);
-                return node;
-            }));
+                .map(data -> {
+                    ClassReader reader = new ClassReader(data);
+                    ClassNode node = new ClassNode();
+                    reader.accept(node, 0);
+                    return node;
+                }));
     }
 }
