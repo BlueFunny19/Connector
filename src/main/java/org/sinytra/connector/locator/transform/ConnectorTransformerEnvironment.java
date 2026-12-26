@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.zip.ZipFile;
 
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
@@ -37,7 +36,6 @@ import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.locating.IModFile;
 
 import org.sinytra.adapter.api.ClassLookup;
-import org.sinytra.adapter.api.ZipClassLookup;
 import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.locator.ConnectorFabricModMetadata;
 import org.sinytra.connector.locator.DependencyResolver;
@@ -100,15 +98,14 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
                 throw new ModLoadingException(
                         ModLoadingIssue.error("fml.modloadingissue.corrupted_installation").withAffectedPath(path));
             }
-            ZipFile zipFile = uncheck(() -> new ZipFile(path.toFile()));
-            return new ZipClassLookup(zipFile);
+            return uncheck(() -> SimpleClassLookup.open(path));
         } else {
             // Search for system property
             Path cleanPath = Optional.ofNullable(System.getProperty("connector.clean.path"))
                     .map(Path::of)
                     .filter(Files::exists)
                     .orElseThrow(() -> new RuntimeException("Could not determine clean minecraft artifact path"));
-            return new SimpleClassLookup(ClassProvider.fromPaths(cleanPath));
+            return uncheck(() -> SimpleClassLookup.open(cleanPath));
         }
     }
 

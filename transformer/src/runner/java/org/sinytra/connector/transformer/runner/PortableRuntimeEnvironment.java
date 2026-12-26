@@ -1,5 +1,7 @@
 package org.sinytra.connector.transformer.runner;
 
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
@@ -52,7 +54,7 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
 
     @Override
     public ClassLookup getCleanClassLookup() {
-        return new SimpleClassLookup(ClassProvider.fromPaths(this.cleanPath));
+        return uncheck(() -> SimpleClassLookup.open(this.cleanPath));
     }
 
     @Override

@@ -1,7 +1,6 @@
 package org.sinytra.connector.transformer.jar;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
-
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -9,16 +8,17 @@ import java.lang.invoke.VarHandle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.google.common.base.Stopwatch;
-import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
@@ -33,7 +33,7 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import net.neoforged.art.api.ClassProvider;
 
 import org.sinytra.adapter.api.AuditTrail;
-import org.sinytra.connector.transformer.TransformerBytecodeProvider;
+import org.sinytra.adapter.api.ClassLookup;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.plugin.PluginManager;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
@@ -58,24 +58,20 @@ public final class JarTransformer {
     }
 
     public List<TransformedFabricModPath> transform(List<TransformableJar> jars, List<Path> libs) {
-        List<TransformedFabricModPath> transformed = new ArrayList<>();
-
         List<Path> inputLibs = new ArrayList<>(libs);
-        List<TransformableJar> needTransforming = new ArrayList<>();
+        List<TransformableJar> pending = new ArrayList<>();
         for (TransformableJar jar : jars) {
-            if (jar.cacheFile().isUpToDate()) {
-                transformed.add(jar.toTransformedPath());
-            } else {
-                needTransforming.add(jar);
+            if (!jar.cacheFile().isUpToDate()) {
+                pending.add(jar);
             }
             inputLibs.add(jar.input().toPath());
         }
 
-        if (!needTransforming.isEmpty()) {
-            transformed.addAll(transformJars(needTransforming, inputLibs));
-        }
-
-        return transformed;
+        var results = pending.isEmpty() ? Map.<TransformableJar, AuditTrail>of() : transformJars(pending, inputLibs);
+        // Discovery order must not depend on which mods were cached.
+        return jars.stream()
+                .map(jar -> new TransformedFabricModPath(jar.input().toPath(), jar.modPath(), results.get(jar)))
+                .toList();
     }
 
     public TransformableJar cacheTransformableJar(File input) throws IOException {
@@ -90,58 +86,64 @@ public final class JarTransformer {
         return new TransformableJar(input, path, cacheFile, moduleName);
     }
 
-    private List<TransformedFabricModPath> transformJars(List<TransformableJar> paths, List<Path> libs) {
+    private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> paths, List<Path> libs) {
         Stopwatch stopwatch = Stopwatch.createStarted();
+        ClassLookup cleanLookup = this.environment.getCleanClassLookup();
         TransformProgressMeter progress = this.environment.createProgressMeter("[Connector] Transforming Jars",
                 paths.size());
-        try {
-            TransformProgressMeter initProgress = this.environment
-                    .createProgressMeter("[Connector] Initializing Transformer", 0);
-            JarTransformInstance transformInstance;
-            try {
-                ClassProvider classProvider = this.environment.getRuntimeClassProvider(libs);
-                TransformerBytecodeProvider loader = name -> classProvider
-                        .getClassBytes(name.replace('.', '/')).orElseThrow(() -> new ClassNotFoundException(name));
-                this.environment.setGlobalBytecodeLoader(loader);
-                transformInstance = new JarTransformInstance(this.environment, classProvider, libs, this.plugins);
-            } finally {
-                initProgress.complete();
-            }
-            ExecutorService executorService = Executors.newFixedThreadPool(paths.size());
-            List<Pair<File, Future<Pair<FabricModPath, AuditTrail>>>> futures = paths.stream()
-                    .map(jar -> {
-                        Future<Pair<FabricModPath, AuditTrail>> future = executorService.submit(() -> {
-                            Pair<FabricModPath, AuditTrail> pair = jar.transform(transformInstance);
-                            progress.increment();
-                            return pair;
-                        });
-                        return Pair.of(jar.input(), future);
+
+        // ART also parallelizes class processing. Split the available workers across the active jars.
+        int processors = Runtime.getRuntime().availableProcessors();
+        int parallelJars = Math.min(paths.size(), processors);
+        try (Closeable cleanResource = cleanLookup instanceof Closeable resource ? resource : null;
+                ClassProvider provider = this.environment.getRuntimeClassProvider(libs);
+                ExecutorService executor = Executors.newFixedThreadPool(parallelJars)) {
+            this.environment.setGlobalBytecodeLoader(name -> provider.getClassBytes(name.replace('.', '/'))
+                    .orElseThrow(() -> new ClassNotFoundException(name)));
+            var instance = new JarTransformInstance(this.environment, provider, cleanLookup, libs, this.plugins,
+                    processors / parallelJars);
+
+            List<Callable<AuditTrail>> tasks = paths.stream()
+                    .<Callable<AuditTrail>>map(jar -> () -> {
+                        var audit = jar.transform(instance);
+                        progress.increment();
+                        return audit;
                     })
                     .toList();
-            executorService.shutdown();
-            if (!executorService.awaitTermination(1, TimeUnit.HOURS)) {
-                throw new RuntimeException("Timed out waiting for jar remap");
+
+            List<Future<AuditTrail>> futures = executor.invokeAll(tasks, 1, TimeUnit.HOURS);
+            var results = new HashMap<TransformableJar, AuditTrail>();
+            for (int index = 0; index < paths.size(); index++) {
+                var jar = paths.get(index);
+                var future = futures.get(index);
+                if (future.isCancelled()) {
+                    throw new IllegalStateException("Timed out transforming " + jar.input().getName());
+                }
+
+                try {
+                    results.put(jar, future.get());
+                } catch (ExecutionException e) {
+                    throw this.environment.onTransformationError("Error transforming " + jar.input().getName(),
+                            e.getCause());
+                }
             }
-            List<TransformedFabricModPath> results = futures.stream()
-                    .map(pair -> {
-                        try {
-                            Pair<FabricModPath, AuditTrail> result = pair.getSecond().get();
-                            return new TransformedFabricModPath(pair.getFirst().toPath(), result.getFirst(),
-                                    result.getSecond());
-                        } catch (Throwable t) {
-                            throw this.environment
-                                    .onTransformationError("Error transforming file " + pair.getFirst().getName(), t);
-                        }
-                    })
-                    .filter(Objects::nonNull)
-                    .toList();
-            uncheck(() -> transformInstance.getBfu().saveGeneratedAdapterJar());
-            transformInstance.saveAuditReport();
-            stopwatch.stop();
+
+            instance.getBfu().saveGeneratedAdapterJar();
+            instance.saveAuditReport();
+            // Never cache a jar before the companion classes it references have been written.
+            results.forEach((jar, audit) -> {
+                if (audit == null || !audit.hasFailingMixins()) {
+                    jar.cacheFile().save();
+                }
+            });
+
             LOGGER.debug(TRANSFORM_MARKER, "Processed all jars in {} ms", stopwatch.elapsed(TimeUnit.MILLISECONDS));
             return results;
-        } catch (InterruptedException ignored) {
-            return List.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw this.environment.onTransformationError("Interrupted while transforming mods", e);
+        } catch (IOException e) {
+            throw this.environment.onTransformationError("Failed to finish mod transformation", e);
         } finally {
             cleanupEnvironment();
             progress.complete();
@@ -187,15 +189,10 @@ public final class JarTransformer {
 
     public record TransformableJar(File input, FabricModPath modPath, TransformerUtil.CacheFile cacheFile,
             String moduleName) {
-        public Pair<FabricModPath, AuditTrail> transform(JarTransformInstance transformInstance) throws IOException {
-            Files.deleteIfExists(this.modPath.path);
-            AuditTrail audit = transformInstance.transformJar(this.input, this.modPath.path, this.modPath.metadata());
-            this.cacheFile.save();
-            return Pair.of(this.modPath, audit);
-        }
-
-        public TransformedFabricModPath toTransformedPath() {
-            return new TransformedFabricModPath(this.input.toPath(), this.modPath, null);
+        @Nullable
+        AuditTrail transform(JarTransformInstance instance) throws IOException {
+            Files.deleteIfExists(this.modPath.path());
+            return instance.transformJar(this.input, this.modPath.path(), this.modPath.metadata());
         }
     }
 }

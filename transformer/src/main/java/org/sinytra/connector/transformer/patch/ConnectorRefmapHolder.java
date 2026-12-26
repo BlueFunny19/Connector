@@ -24,7 +24,7 @@ public class ConnectorRefmapHolder implements RefmapHolder {
     }
 
     @Override
-    public String remap(String cls, String reference) {
+    public synchronized String remap(String cls, String reference) {
         String cleanReference = reference.replace(" ", "");
         return Optional.ofNullable(this.merged.mappings.get(cls))
                 .or(() -> Optional.ofNullable(this.merged.mappings.get(cls.replace('.', '/'))))
@@ -33,7 +33,7 @@ public class ConnectorRefmapHolder implements RefmapHolder {
     }
 
     @Override
-    public void copyEntries(String from, String to) {
+    public synchronized void copyEntries(String from, String to) {
         copyMapEntries(this.merged, from, to);
         this.refmapFiles.forEach((name, refmap) -> {
             if (copyMapEntries(refmap, from, to)) {

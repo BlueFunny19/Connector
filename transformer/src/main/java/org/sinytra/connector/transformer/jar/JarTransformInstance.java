@@ -59,9 +59,11 @@ public class JarTransformInstance {
     private final AuditTrail auditTrail;
     private final TransformerEnvironment environment;
     private final PluginManager plugins;
+    private final int workers;
 
-    public JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider, List<Path> libs,
-            PluginManager plugins) {
+    JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider,
+            ClassLookup cleanClassLookup, List<Path> libs, PluginManager plugins, int workers) {
+        this.workers = workers;
         this.plugins = plugins;
         this.environment = environment;
 
@@ -78,7 +80,7 @@ public class JarTransformInstance {
         this.enhancedRemapper = new MixinAwareEnhancedRemapper(intermediaryClassProvider, mappingFile,
                 IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE), s -> {
                 });
-        this.cleanClassLookup = environment.getCleanClassLookup();
+        this.cleanClassLookup = cleanClassLookup;
         this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment,
                 plugins.cacheVersion());
         this.libs = libs;
@@ -148,6 +150,7 @@ public class JarTransformInstance {
         });
 
         Renamer.Builder builder = Renamer.builder()
+                .threads(this.workers)
                 .logger(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .debug(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .ignoreJarPathPrefix("assets/", "data/");
@@ -187,6 +190,7 @@ public class JarTransformInstance {
 
     private void processGeneratedJar(File input, Path output, Stopwatch stopwatch) throws IOException {
         Renamer.Builder builder = Renamer.builder()
+                .threads(this.workers)
                 .logger(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .debug(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .ignoreJarPathPrefix("assets/", "data/");

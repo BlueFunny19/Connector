@@ -1,33 +1,26 @@
 package org.sinytra.connector.transformer.jar;
 
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.zip.ZipFile;
 
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.ClassNode;
+import org.sinytra.adapter.api.ZipClassLookup;
 
-import net.neoforged.art.api.ClassProvider;
+public final class SimpleClassLookup extends ZipClassLookup implements Closeable {
+    private final ZipFile file;
 
-import org.sinytra.adapter.api.ClassLookup;
+    private SimpleClassLookup(ZipFile file) {
+        super(file);
+        this.file = file;
+    }
 
-public class SimpleClassLookup implements ClassLookup {
-    private final ClassProvider upstream;
-
-    private final Map<String, Optional<ClassNode>> classCache = new ConcurrentHashMap<>();
-
-    public SimpleClassLookup(ClassProvider upstream) {
-        this.upstream = upstream;
+    public static SimpleClassLookup open(Path path) throws IOException {
+        return new SimpleClassLookup(new ZipFile(path.toFile()));
     }
 
     @Override
-    public Optional<ClassNode> getClass(String name) {
-        return this.classCache.computeIfAbsent(name, s -> this.upstream.getClassBytes(name)
-                .map(data -> {
-                    ClassReader reader = new ClassReader(data);
-                    ClassNode node = new ClassNode();
-                    reader.accept(node, 0);
-                    return node;
-                }));
+    public void close() throws IOException {
+        this.file.close();
     }
 }
