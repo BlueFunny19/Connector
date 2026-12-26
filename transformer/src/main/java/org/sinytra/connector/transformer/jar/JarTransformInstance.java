@@ -127,7 +127,6 @@ public class JarTransformInstance {
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
         RefmapRemapper.RefmapFiles refmap = RefmapRemapper.processRefmaps(input.toPath(), metadata.refmaps(),
                 this.remapper, this.libs);
-        AccessorRedirectTransformer accessorRedirectTransformer = new AccessorRedirectTransformer();
 
         AuditTrail jarTrail = AuditTrail.create();
         ConnectorRefmapHolder refmapHolder = new ConnectorRefmapHolder(refmap.merged(), refmap.files());
@@ -135,7 +134,7 @@ public class JarTransformInstance {
         PatchEnvironment environment = PatchEnvironment.create(refmapHolder, this.cleanClassLookup, this.bfu.unwrap(),
                 fabricLVTCompatibility, jarTrail, this.namespaces);
         var context = new TransformerContextImpl(metadata, environment, this.environment);
-        var patches = this.plugins.gatherMethodPatches(context, accessorRedirectTransformer.getPatches());
+        var patches = this.plugins.gatherMethodPatches(context);
         MixinPatchTransformer patchTransformer = new MixinPatchTransformer(this.environment, environment,
                 patches, metadata.transformMixinClasses());
 
@@ -145,7 +144,7 @@ public class JarTransformInstance {
                     OrderingHint.EARLY, renamer);
             registrar.register(TransformerIds.METHOD_PATCHES, null, null, OrderingHint.LATE, patchTransformer);
             registrar.registerAfter(TransformerIds.ACCESS_REDIRECT, Set.of(TransformerIds.METHOD_PATCHES),
-                    new ClassNodeTransformer(accessorRedirectTransformer));
+                    new ClassNodeTransformer(new AccessorRedirectTransformer(refmapHolder)));
         });
 
         Renamer.Builder builder = Renamer.builder()

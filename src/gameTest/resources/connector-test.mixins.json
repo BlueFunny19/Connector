@@ -3,6 +3,7 @@
   "package": "org.sinytra.connectortest.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "FlowerPotAccessor",
     "ItemStackMixin"
   ],
   "injectors": {

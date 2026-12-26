@@ -16,11 +16,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import org.sinytra.connectortest.mixin.FlowerPotAccessor;
 
 @GameTestHolder
 @PrefixGameTestTemplate(false)
@@ -45,6 +48,15 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(commonCalls == 1, "Expected exactly one Fabric main entrypoint call");
         helper.assertTrue(serverCalls == 1, "Expected exactly one dedicated server entrypoint call");
         helper.assertTrue(startedServer == helper.getLevel().getServer(), "Missing Fabric server lifecycle event");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void redirectedFlowerPotAccessor(GameTestHelper helper) {
+        // NeoForge stores the plant in a supplier. The original potted field is always null.
+        var pot = (FlowerPotAccessor) Blocks.POTTED_DANDELION;
+        helper.assertTrue(pot.connector$getPlant() == Blocks.DANDELION, "Expected the potted dandelion");
+        helper.assertTrue(pot.getPotted() == Blocks.DANDELION, "Accessor replaced the NeoForge getter");
         helper.succeed();
     }
 

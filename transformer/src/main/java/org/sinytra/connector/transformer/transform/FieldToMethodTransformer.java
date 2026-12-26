@@ -1,7 +1,5 @@
 package org.sinytra.connector.transformer.transform;
 
-import java.util.Collection;
-import java.util.ListIterator;
 import java.util.Map;
 import java.util.Objects;
 
@@ -15,7 +13,11 @@ import net.fabricmc.classtweaker.api.visitor.ClassTweakerVisitor;
 import net.fabricmc.classtweaker.visitors.ForwardingVisitor;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 
 import net.neoforged.art.api.Transformer;
@@ -24,10 +26,10 @@ import net.neoforged.srgutils.IMappingFile;
 import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.connector.transformer.patch.ClassNodeTransformer;
 
-public class FieldToMethodTransformer implements ClassNodeTransformer.ClassProcessor {
+public final class FieldToMethodTransformer implements ClassNodeTransformer.ClassProcessor {
     public static final Map<String, Map<String, String>> REPLACEMENTS = ImmutableMap
             .<String, Map<String, String>>builder()
-            // Extracted from forge's coremods/field_to_method.js
+            // These fields have dynamic getters on NeoForge.
             .put("net.minecraft.world.level.biome.Biome", Map.of(
                     "climateSettings", "getModifiedClimateSettings",
                     "specialEffects", "getModifiedSpecialEffects"))
@@ -39,21 +41,41 @@ public class FieldToMethodTransformer implements ClassNodeTransformer.ClassProce
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private final String accessWidenerResource;
-    private final Map<String, String> mappedReplacements;
+    private final Map<String, Map<String, String>> mappedReplacements;
 
     public FieldToMethodTransformer(String accessWidenerResource, IMappingFile mappings) {
         this.accessWidenerResource = accessWidenerResource;
-        ImmutableMap.Builder<String, String> builder = ImmutableMap.builder();
+        var classes = ImmutableMap.<String, Map<String, String>>builder();
         REPLACEMENTS.forEach((cls, replacements) -> {
-            IMappingFile.IClass classMap = Objects.requireNonNull(mappings.getClass(cls.replace('.', '/')));
-            replacements.forEach((field, getter) -> builder.put(classMap.remapField(field), getter));
+            var classMap = Objects.requireNonNull(mappings.getClass(cls.replace('.', '/')));
+            var fields = ImmutableMap.<String, String>builder();
+            replacements.forEach((field, getter) -> fields.put(classMap.remapField(field), getter));
+            classes.put(classMap.getMapped(), fields.buildOrThrow());
         });
-        this.mappedReplacements = builder.build();
+        this.mappedReplacements = classes.buildOrThrow();
     }
 
     @Override
     public PatchResult process(ClassNode node) {
-        return processClass(node) ? PatchResult.APPLY : PatchResult.PASS;
+        boolean changed = false;
+        for (MethodNode method : node.methods) {
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (!(instruction instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.GETFIELD) {
+                    continue;
+                }
+
+                var fields = this.mappedReplacements.get(field.owner);
+                String getter = fields == null ? null : fields.get(field.name);
+                if (getter != null) {
+                    LOGGER.trace("Redirecting {}.{} to {} in {}#{}", field.owner, field.name, getter,
+                            node.name, method.name);
+                    method.instructions.set(field, new MethodInsnNode(Opcodes.INVOKEVIRTUAL, field.owner,
+                            getter, "()" + field.desc, false));
+                    changed = true;
+                }
+            }
+        }
+        return changed ? PatchResult.APPLY : PatchResult.PASS;
     }
 
     @Override
@@ -61,7 +83,7 @@ public class FieldToMethodTransformer implements ClassNodeTransformer.ClassProce
         if (entry.getName().equals(this.accessWidenerResource)) {
             ClassTweakerWriter writer = ClassTweakerWriter.create(ClassTweaker.CT_LATEST);
 
-            ClassTweakerVisitor visitor = new FilteringClassTweakerVisitor(this.mappedReplacements.keySet(), writer);
+            ClassTweakerVisitor visitor = new FilteringClassTweakerVisitor(writer);
             ClassTweakerReader.create(visitor).read(entry.getData());
 
             return Transformer.ResourceEntry.create(entry.getName(), entry.getTime(), writer.getOutput());
@@ -69,75 +91,38 @@ public class FieldToMethodTransformer implements ClassNodeTransformer.ClassProce
         return entry;
     }
 
-    private boolean processClass(ClassNode cls) {
-        boolean replaced = false;
-        for (MethodNode method : cls.methods) {
-            for (ListIterator<AbstractInsnNode> iterator = method.instructions.iterator(); iterator.hasNext();) {
-                AbstractInsnNode insn = iterator.next();
-                if (insn instanceof FieldInsnNode fieldInsn
-                        && (fieldInsn.getOpcode() == Opcodes.GETFIELD || fieldInsn.getOpcode() == Opcodes.GETSTATIC)) {
-                    for (Map.Entry<String, String> entry : this.mappedReplacements.entrySet()) {
-                        String source = entry.getKey();
-                        if (source.equals(fieldInsn.name)) {
-                            LOGGER.trace("Replacing field getter {} to method {} in {}#{}", source, entry.getValue(),
-                                    cls.name, method.name);
-                            iterator.remove();
-                            String getterDesc = "()" + fieldInsn.desc;
-                            MethodInsnNode getterCall = new MethodInsnNode(Opcodes.INVOKEVIRTUAL, fieldInsn.owner,
-                                    entry.getValue(), getterDesc, false);
-                            iterator.add(getterCall);
-                            replaced = true;
-                        }
+    private final class FilteringClassTweakerVisitor extends ForwardingVisitor {
+        FilteringClassTweakerVisitor(ClassTweakerVisitor writer) {
+            super(writer);
+        }
+
+        @Override
+        @Nullable
+        public AccessWidenerVisitor visitAccessWidener(String owner) {
+            var parent = super.visitAccessWidener(owner);
+            var fields = mappedReplacements.get(owner);
+            if (fields == null || parent == null) {
+                return parent;
+            }
+
+            return new AccessWidenerVisitor() {
+                @Override
+                public void visitClass(AccessType access, boolean transitive) {
+                    parent.visitClass(access, transitive);
+                }
+
+                @Override
+                public void visitMethod(String name, String descriptor, AccessType access, boolean transitive) {
+                    parent.visitMethod(name, descriptor, access, transitive);
+                }
+
+                @Override
+                public void visitField(String name, String descriptor, AccessType access, boolean transitive) {
+                    if (!fields.containsKey(name)) {
+                        parent.visitField(name, descriptor, access, transitive);
                     }
                 }
-            }
-        }
-        return replaced;
-    }
-
-    private static class FilteringClassTweakerVisitor extends ForwardingVisitor {
-        private final Collection<String> exclude;
-
-        public FilteringClassTweakerVisitor(Collection<String> exclude, ClassTweakerVisitor... visitors) {
-            super(visitors);
-            this.exclude = exclude;
-        }
-
-        @Nullable
-        @Override
-        public AccessWidenerVisitor visitAccessWidener(String owner) {
-            return new FilteringAccessWidenerVisitor(super.visitAccessWidener(owner), this.exclude);
-        }
-    }
-
-    private static class FilteringAccessWidenerVisitor implements AccessWidenerVisitor {
-        private final Collection<String> exclude;
-        private final AccessWidenerVisitor parent;
-
-        public FilteringAccessWidenerVisitor(AccessWidenerVisitor parent, Collection<String> exclude) {
-            this.parent = parent;
-            this.exclude = exclude;
-        }
-
-        @Override
-        public void visitClass(AccessType access, boolean transitive) {
-            this.parent.visitClass(access, transitive);
-        }
-
-        @Override
-        public void visitMethod(String name, String descriptor, AccessType access, boolean transitive) {
-            if (this.exclude.contains(name))
-                return;
-
-            this.parent.visitMethod(name, descriptor, access, transitive);
-        }
-
-        @Override
-        public void visitField(String name, String descriptor, AccessType access, boolean transitive) {
-            if (this.exclude.contains(name))
-                return;
-
-            this.parent.visitField(name, descriptor, access, transitive);
+            };
         }
     }
 }

@@ -19,7 +19,6 @@ import org.slf4j.Logger;
 import net.neoforged.art.api.Transformer;
 
 import org.sinytra.adapter.api.MethodPatch;
-import org.sinytra.connector.transformer.api.PatchRegistrar;
 import org.sinytra.connector.transformer.api.TransformerContext;
 import org.sinytra.connector.transformer.api.TransformerPlugin;
 import org.sinytra.connector.transformer.api.TransformerRegistrar;
@@ -69,9 +68,8 @@ public final class PluginManager {
         return this.cacheVersion;
     }
 
-    public List<MethodPatch> gatherMethodPatches(TransformerContext context, List<MethodPatch> redirects) {
+    public List<MethodPatch> gatherMethodPatches(TransformerContext context) {
         PatchRegistrarImpl registrar = new PatchRegistrarImpl();
-        registrar.add(PatchRegistrar.HIGHER_SYSTEM_PRIORITY, redirects);
         for (TransformerPlugin plugin : this.plugins) {
             plugin.registerPatches(registrar, context);
         }
