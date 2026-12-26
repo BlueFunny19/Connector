@@ -36,7 +36,15 @@ if (!PUBLISH_RELEASE_TYPE.isPresent) {
 logger.lifecycle("Project version: $version")
 
 val mod: SourceSet by sourceSets.creating
+val gameTest: SourceSet by sourceSets.creating
 val shade: Configuration by configurations.creating
+
+val gameTestJar by tasks.registering(Jar::class) {
+    from(gameTest.output)
+    archiveClassifier.set("gametest")
+    destinationDirectory.set(layout.buildDirectory.dir("test-mods"))
+}
+val gameTestDirectory = layout.buildDirectory.dir("gametest")
 
 allprojects {
     apply(plugin = "com.diffplug.spotless")
@@ -89,6 +97,10 @@ configurations {
     "modCompileOnly" {
         extendsFrom(shade)
     }
+
+    "gameTestCompileOnly" {
+        extendsFrom(shade)
+    }
 }
 
 neoForge {
@@ -131,9 +143,18 @@ neoForge {
             server()
             config(this)
         }
+
+        create("gameTestServer") {
+            type = "gameTestServer"
+            gameDirectory = gameTestDirectory
+            // Use the real Fabric discovery path instead of putting the fixture on the mod classpath.
+            val fixture = gameTestJar.get().archiveFile.get().asFile
+            systemProperty("connector.additionalModLocations", fixture.absolutePath)
+        }
     }
 
     addModdingDependenciesTo(mod)
+    addModdingDependenciesTo(gameTest)
 
     mods {
         maybeCreate("connector").apply {
@@ -172,6 +193,7 @@ dependencies {
     }
     implementation(forgifiedFabricApi)
     "modImplementation"(forgifiedFabricApi)
+    "gameTestCompileOnly"(forgifiedFabricApi)
 
     "modCompileOnly"(sourceSets.main.get().output)
     testImplementation(libs.gson)
@@ -220,13 +242,6 @@ val fullJar by tasks.registering(ShadowJar::class) {
     relocate("net.bytebuddy", "reloc.net.bytebuddy")
     manifest.attributes(tasks.jar.get().manifest.attributes)
     archiveClassifier.set("full")
-
-    doLast {
-        val githubOutput = System.getenv("GITHUB_OUTPUT")
-        if (githubOutput != null) {
-            File(githubOutput).appendText("PRIMARY_ARTIFACT=${archiveFile.get().asFile.absolutePath}")
-        }
-    }
 }
 
 tasks {
@@ -255,6 +270,14 @@ tasks {
     }
     withType<RunGameTask> {
         dependsOn(jar)
+    }
+    named("runGameTestServer") {
+        dependsOn(gameTestJar)
+        doFirst {
+            val directory = gameTestDirectory.get().asFile
+            directory.mkdirs()
+            directory.resolve("server.properties").createNewFile()
+        }
     }
 }
 
