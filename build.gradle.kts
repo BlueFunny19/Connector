@@ -187,10 +187,6 @@ dependencies {
     shade(libs.adapter.core) { isTransitive = false }
     shade(project(":transformer")) { isTransitive = false }
 
-    val adapterRuntime = dependencies.create(libs.adapter.runtime.get())
-    jarJar(adapterRuntime)
-    implementation(adapterRuntime)
-
     val forgifiedFabricApi = (dependencies.create(libs.forgified.fabric.api.get()) as ExternalModuleDependency).apply {
         exclude(group = "org.sinytra", module = "forgified-fabric-loader")
     }

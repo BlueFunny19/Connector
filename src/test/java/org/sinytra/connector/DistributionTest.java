@@ -99,7 +99,7 @@ class DistributionTest {
             assertNull(paths.put(coordinate, path), "Duplicate embedded dependency " + coordinate);
         }
 
-        assertEquals(Set.of("org.sinytra:connector-mod", "org.sinytra.adapter:runtime"), paths.keySet());
+        assertEquals(Set.of("org.sinytra:connector-mod"), paths.keySet());
         return paths.get("org.sinytra:connector-mod");
     }
 
