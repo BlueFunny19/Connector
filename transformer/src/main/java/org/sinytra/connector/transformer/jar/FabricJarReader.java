@@ -1,18 +1,5 @@
 package org.sinytra.connector.transformer.jar;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.mojang.logging.LogUtils;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.api.metadata.CustomValue;
-import net.fabricmc.loader.api.metadata.CustomValue.CvType;
-import net.fabricmc.loader.impl.metadata.*;
-import org.sinytra.connector.transformer.TransformerEnvironment;
-import org.sinytra.connector.transformer.transform.TransformerUtil;
-import org.slf4j.Logger;
-
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -23,13 +10,28 @@ import java.util.jar.Manifest;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.logging.LogUtils;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.metadata.CustomValue;
+import net.fabricmc.loader.api.metadata.CustomValue.CvType;
+import net.fabricmc.loader.impl.metadata.*;
+import org.slf4j.Logger;
+
+import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.transform.TransformerUtil;
+
 public class FabricJarReader {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String LOOM_GENERATED_PROPERTY = "fabric-loom:generated";
     private static final String OVERRIDES_PROPERTY = "connector:overrides";
     private static final String LOOM_REMAP_ATTRIBUTE = "Fabric-Loom-Remap";
 
-    public static FabricModFileMetadata readModMetadata(File input, TransformerEnvironment environment) throws IOException {
+    public static FabricModFileMetadata readModMetadata(File input, TransformerEnvironment environment)
+            throws IOException {
         try (JarFile jarFile = new JarFile(input)) {
             LoaderModMetadata metadata;
             Collection<String> selectedConfigs;
@@ -40,24 +42,22 @@ public class FabricJarReader {
                 VersionOverrides versionOverrides = environment.getVersionOverrides();
                 DependencyOverrides dependencyOverrides = environment.getDependencyOverrides().get();
                 LoaderModMetadata rawMetadata = ModMetadataParser.parseMetadata(
-                    preProcessMetadata(ins),
-                    "",
-                    Collections.emptyList(),
-                    versionOverrides,
-                    dependencyOverrides,
-                    false
-                );
+                        preProcessMetadata(ins),
+                        "",
+                        Collections.emptyList(),
+                        versionOverrides,
+                        dependencyOverrides,
+                        false);
                 metadata = environment.wrapModMetadata(rawMetadata);
                 useExclusiveConfigs = hasMixinConfigOverrides(rawMetadata);
 
                 Map<EnvType, Collection<String>> envMixinConfigs = Map.of(
-                    EnvType.CLIENT, metadata.getMixinConfigs(EnvType.CLIENT),
-                    EnvType.SERVER, metadata.getMixinConfigs(EnvType.SERVER)
-                );
+                        EnvType.CLIENT, metadata.getMixinConfigs(EnvType.CLIENT),
+                        EnvType.SERVER, metadata.getMixinConfigs(EnvType.SERVER));
 
                 knownConfigs = envMixinConfigs.values().stream()
-                    .flatMap(Collection::stream)
-                    .collect(Collectors.toUnmodifiableSet());
+                        .flatMap(Collection::stream)
+                        .collect(Collectors.toUnmodifiableSet());
                 selectedConfigs = envMixinConfigs.get(environment.getEnvType());
                 configs = new HashSet<>(selectedConfigs);
             } catch (ParseMetadataException e) {
@@ -66,6 +66,7 @@ public class FabricJarReader {
             boolean containsAT = jarFile.getEntry(TransformerUtil.AT_PATH) != null;
 
             Set<String> refmaps = new HashSet<>();
+            Set<String> mixinPackages = new HashSet<>();
             Set<String> mixinClasses = new HashSet<>();
             Set<String> transformMixinClasses = useExclusiveConfigs ? new HashSet<>() : null;
 
@@ -73,7 +74,7 @@ public class FabricJarReader {
                 ZipEntry entry = jarFile.getEntry(configName);
                 if (entry != null) {
                     Set<String> configMixinClasses = new HashSet<>();
-                    readMixinConfigPackages(input, jarFile, entry, refmaps, configMixinClasses);
+                    readMixinConfigPackages(input, jarFile, entry, refmaps, mixinPackages, configMixinClasses);
 
                     mixinClasses.addAll(configMixinClasses);
                     if (useExclusiveConfigs) {
@@ -85,39 +86,41 @@ public class FabricJarReader {
             if (!useExclusiveConfigs) {
                 // Find additional configs that may not be listed in mod metadata
                 jarFile.stream()
-                    .forEach(entry -> {
-                        String name = entry.getName();
-                        // Already discovered and ignored due to env setting
-                        if (knownConfigs.contains(name)) {
-                            return;
-                        }
-                        if ((name.endsWith(".mixins.json") || name.startsWith("mixins.") && name.endsWith(".json")) && configs.add(name)) {
-                            readMixinConfigPackages(input, jarFile, entry, refmaps, mixinClasses);
-                        }
-                    });
+                        .forEach(entry -> {
+                            String name = entry.getName();
+                            // Already discovered and ignored due to env setting
+                            if (knownConfigs.contains(name)) {
+                                return;
+                            }
+                            if ((name.endsWith(".mixins.json") || name.startsWith("mixins.") && name.endsWith(".json"))
+                                    && configs.add(name)) {
+                                readMixinConfigPackages(input, jarFile, entry, refmaps, mixinPackages, mixinClasses);
+                            }
+                        });
             }
 
             Attributes manifestAttributes = Optional.ofNullable(jarFile.getManifest())
-                .map(Manifest::getMainAttributes)
-                .orElseGet(Attributes::new);
+                    .map(Manifest::getMainAttributes)
+                    .orElseGet(Attributes::new);
             boolean generated = isGeneratedLibraryJarMetadata(manifestAttributes, metadata);
 
             return new FabricModFileMetadata(
-                metadata,
-                selectedConfigs,
-                configs,
-                refmaps,
-                mixinClasses,
-                transformMixinClasses,
-                manifestAttributes,
-                containsAT,
-                generated
-            );
+                    metadata,
+                    selectedConfigs,
+                    configs,
+                    refmaps,
+                    mixinPackages,
+                    mixinClasses,
+                    transformMixinClasses,
+                    manifestAttributes,
+                    containsAT,
+                    generated);
         }
     }
 
-    private static void readMixinConfigPackages(File input, JarFile jarFile, ZipEntry entry, Set<? super String> refmaps, Set<? super String> mixinClasses) {
-        try (Reader reader = new InputStreamReader(jarFile.getInputStream(entry))) {
+    private static void readMixinConfigPackages(File input, JarFile jarFile, ZipEntry entry, Set<String> refmaps,
+            Set<String> mixinPackages, Set<String> mixinClasses) {
+        try (Reader reader = new InputStreamReader(jarFile.getInputStream(entry), StandardCharsets.UTF_8)) {
             JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
             if (json.has("refmap")) {
                 String refmap = json.get("refmap").getAsString();
@@ -125,6 +128,10 @@ public class FabricJarReader {
             }
             if (json.has("package")) {
                 String pkg = json.get("package").getAsString();
+                if (pkg.isEmpty()) {
+                    return;
+                }
+                mixinPackages.add(pkg.replace('.', '/') + '/');
                 for (String type : List.of("mixins", "client", "server")) {
                     if (json.has(type)) {
                         for (JsonElement mixin : json.getAsJsonArray(type)) {
@@ -144,7 +151,8 @@ public class FabricJarReader {
 
     private static boolean isGeneratedLibraryJarMetadata(Attributes manifestAttributes, LoaderModMetadata metadata) {
         CustomValue generatedValue = metadata.getCustomValue(LOOM_GENERATED_PROPERTY);
-        if (generatedValue != null && generatedValue.getType() == CustomValue.CvType.BOOLEAN && generatedValue.getAsBoolean()) {
+        if (generatedValue != null && generatedValue.getType() == CustomValue.CvType.BOOLEAN
+                && generatedValue.getAsBoolean()) {
             String loomRemapAttribute = manifestAttributes.getValue(LOOM_REMAP_ATTRIBUTE);
             return loomRemapAttribute == null || !loomRemapAttribute.equals("true");
         }
@@ -152,7 +160,7 @@ public class FabricJarReader {
     }
 
     private static InputStream preProcessMetadata(InputStream ins) {
-        JsonObject root = JsonParser.parseReader(new InputStreamReader(ins)).getAsJsonObject();
+        JsonObject root = JsonParser.parseReader(new InputStreamReader(ins, StandardCharsets.UTF_8)).getAsJsonObject();
 
         JsonObject custom = root.getAsJsonObject("custom");
         if (custom != null) {
@@ -170,7 +178,7 @@ public class FabricJarReader {
 
     private static boolean hasMixinConfigOverrides(LoaderModMetadata metadata) {
         return Optional.ofNullable(metadata.getCustomValue(OVERRIDES_PROPERTY))
-            .map(val -> val.getType() == CvType.OBJECT && val.getAsObject().containsKey("mixins"))
-            .orElse(false);
+                .map(val -> val.getType() == CvType.OBJECT && val.getAsObject().containsKey("mixins"))
+                .orElse(false);
     }
 }

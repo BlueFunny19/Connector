@@ -24,11 +24,13 @@ log4j = "2.24.3"
 annotations = "24.0.1"
 mojang-logging = "1.2.7"
 modlauncher = "11.0.4"
+fml = "4.0.45"
 securejarhandler = "3.0.8"
 mixin = "0.15.2+mixin.0.8.7"
 picocli = "4.7.7"
 
 [libraries]
+fml = { module = "net.neoforged.fancymodloader:loader", version.ref = "fml" }
 adapter-core = { module = "org.sinytra.adapter:core", version.ref = "adapter-core" }
 adapter-runtime = { module = "org.sinytra.adapter:runtime", version.ref = "adapter-runtime" }
 classtweaker = { module = "net.fabricmc:class-tweaker", version.ref = "classtweaker" }

@@ -30,12 +30,21 @@ import org.sinytra.adapter.api.MixinClassLookup;
 import org.sinytra.adapter.api.PatchEnvironment;
 import org.sinytra.adapter.util.AdapterUtil;
 import org.sinytra.connector.transformer.TransformerEnvironment;
-import org.sinytra.connector.transformer.patch.ClassAnalysingTransformer;
+import org.sinytra.connector.transformer.api.TransformerIds;
+import org.sinytra.connector.transformer.api.TransformerRegistrar.OrderingHint;
 import org.sinytra.connector.transformer.patch.ClassNodeTransformer;
 import org.sinytra.connector.transformer.patch.ConnectorRefmapHolder;
-import org.sinytra.connector.transformer.patch.ReflectionRenamingTransformer;
-import org.sinytra.connector.transformer.transform.*;
+import org.sinytra.connector.transformer.plugin.PluginManager;
+import org.sinytra.connector.transformer.plugin.TransformerContextImpl;
+import org.sinytra.connector.transformer.transform.AccessWidenerTransformer;
+import org.sinytra.connector.transformer.transform.AccessorRedirectTransformer;
+import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
+import org.sinytra.connector.transformer.transform.JarSignatureStripper;
+import org.sinytra.connector.transformer.transform.MappingAwareReferenceMapper;
+import org.sinytra.connector.transformer.transform.MixinPatchTransformer;
+import org.sinytra.connector.transformer.transform.OptimizedRenamingTransformer;
 import org.sinytra.connector.transformer.transform.OptimizedRenamingTransformer.MixinAwareEnhancedRemapper;
+import org.sinytra.connector.transformer.transform.RefmapRemapper;
 
 public class JarTransformInstance {
     private static final String FABRIC_MAPPING_NAMESPACE = "Fabric-Mapping-Namespace";
@@ -49,8 +58,11 @@ public class JarTransformInstance {
     private final Set<String> namespaces;
     private final AuditTrail auditTrail;
     private final TransformerEnvironment environment;
+    private final PluginManager plugins;
 
-    public JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider, List<Path> libs) {
+    public JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider, List<Path> libs,
+            PluginManager plugins) {
+        this.plugins = plugins;
         this.environment = environment;
 
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
@@ -67,7 +79,8 @@ public class JarTransformInstance {
                 IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE), s -> {
                 });
         this.cleanClassLookup = environment.getCleanClassLookup();
-        this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment);
+        this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment,
+                plugins.cacheVersion());
         this.libs = libs;
         this.namespaces = findNamespaces(libs);
         this.auditTrail = AuditTrail.create();
@@ -114,8 +127,6 @@ public class JarTransformInstance {
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
         RefmapRemapper.RefmapFiles refmap = RefmapRemapper.processRefmaps(input.toPath(), metadata.refmaps(),
                 this.remapper, this.libs);
-        IMappingFile srgToIntermediary = resolver.getMap(JarTransformer.OBF_NAMESPACE, JarTransformer.SOURCE_NAMESPACE);
-        IMappingFile intermediaryToSrg = resolver.getCurrentMap(JarTransformer.SOURCE_NAMESPACE);
         AccessorRedirectTransformer accessorRedirectTransformer = new AccessorRedirectTransformer();
 
         AuditTrail jarTrail = AuditTrail.create();
@@ -123,23 +134,26 @@ public class JarTransformInstance {
         int fabricLVTCompatibility = this.environment.getFabricMixinCompatibility(metadata.modMetadata());
         PatchEnvironment environment = PatchEnvironment.create(refmapHolder, this.cleanClassLookup, this.bfu.unwrap(),
                 fabricLVTCompatibility, jarTrail, this.namespaces);
+        var context = new TransformerContextImpl(metadata, environment, this.environment);
+        var patches = this.plugins.gatherMethodPatches(context, accessorRedirectTransformer.getPatches());
         MixinPatchTransformer patchTransformer = new MixinPatchTransformer(this.environment, environment,
-                accessorRedirectTransformer.getPatches(), metadata.transformMixinClasses());
+                patches, metadata.transformMixinClasses());
+
+        var transformers = this.plugins.gatherJarTransformers(context, registrar -> {
+            var renamer = new OptimizedRenamingTransformer(this.enhancedRemapper, metadata.refmaps().isEmpty());
+            registrar.register(TransformerIds.REMAP, Set.of(TransformerIds.METHOD_PATCHES), null,
+                    OrderingHint.EARLY, renamer);
+            registrar.register(TransformerIds.METHOD_PATCHES, null, null, OrderingHint.LATE, patchTransformer);
+            registrar.registerAfter(TransformerIds.ACCESS_REDIRECT, Set.of(TransformerIds.METHOD_PATCHES),
+                    new ClassNodeTransformer(accessorRedirectTransformer));
+        });
 
         Renamer.Builder builder = Renamer.builder()
-                .add(new JarSignatureStripper())
-                .add(new ClassNodeTransformer(
-                        new FieldToMethodTransformer(metadata.modMetadata().getClassTweaker(), srgToIntermediary),
-                        new ReflectionRenamingTransformer(intermediaryToSrg,
-                                IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE)),
-                        new ClassAnalysingTransformer()))
-                .add(new OptimizedRenamingTransformer(this.enhancedRemapper, metadata.refmaps().isEmpty()))
-                .add(patchTransformer)
-                .add(new ClassNodeTransformer(accessorRedirectTransformer))
-                .add(new RefmapRemapper(refmap.files()))
                 .logger(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .debug(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .ignoreJarPathPrefix("assets/", "data/");
+        transformers.forEach(builder::add);
+        builder.add(new RefmapRemapper(refmap.files()));
         if (!metadata.containsAT()) {
             builder.add(new AccessWidenerTransformer(metadata.modMetadata().getClassTweaker(), resolver,
                     IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE)));
@@ -172,13 +186,14 @@ public class JarTransformInstance {
         return jarTrail;
     }
 
-    private static void processGeneratedJar(File input, Path output, Stopwatch stopwatch) throws IOException {
+    private void processGeneratedJar(File input, Path output, Stopwatch stopwatch) throws IOException {
         Renamer.Builder builder = Renamer.builder()
                 .logger(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .debug(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .ignoreJarPathPrefix("assets/", "data/");
 
         builder.add(new JarSignatureStripper());
+        builder.add(new FabricMetadataTransformer(this.environment.getDependencyConfiguration()));
 
         try (Renamer renamer = builder.build()) {
             renamer.run(input, output.toFile());

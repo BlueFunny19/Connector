@@ -1,5 +1,12 @@
 package org.sinytra.connector.locator;
 
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.metadata.ContactInformation;
@@ -10,31 +17,21 @@ import net.fabricmc.loader.api.metadata.Person;
 import net.fabricmc.loader.impl.metadata.EntrypointMetadata;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.NestedJarEntry;
-import org.sinytra.connector.util.ConnectorUtil;
 
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
+import org.sinytra.connector.util.ConnectorUtil;
 
 /**
  * A wrapper around {@link LoaderModMetadata} allowing us to tweak certain properties
  * to accomodate FML constraints, such as the modid and mod version.
  */
 public class ConnectorFabricModMetadata implements LoaderModMetadata {
-    private static final String NORMALIZER_SUFFIX = "_nojpms";
-
     private final LoaderModMetadata wrapped;
     private final String normalModid;
 
     public ConnectorFabricModMetadata(LoaderModMetadata wrapped) {
         this.wrapped = wrapped;
-        // Adjust modid to accomodate Java Module System requirements
-        String replaced = this.wrapped.getId().replace('-', '_');
-        // If modid is amongst reserved keywords, add a suffix
-        this.normalModid = ConnectorUtil.isJavaReservedKeyword(replaced) ? replaced + NORMALIZER_SUFFIX : replaced;
+        this.normalModid = FabricMetadataTransformer.normalizeModId(wrapped.getId());
     }
 
     /**

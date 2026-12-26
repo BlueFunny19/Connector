@@ -66,11 +66,11 @@ public class BytecodeFixerUpperFrontend {
     private final Path generatedJarPath;
 
     public BytecodeFixerUpperFrontend(ClassLookup cleanLookup, ClassLookup dirtyLookup,
-            TransformerEnvironment environment) {
+            TransformerEnvironment environment, String cacheVersion) {
         this.bfu = new BytecodeFixerUpper(cleanLookup, dirtyLookup, FIELD_TYPE_ADAPTERS);
 
         this.generatedJarPath = environment.getGeneratedJarPath();
-        this.cacheFile = TransformerUtil.getCached(null, this.generatedJarPath, environment.getJarCacheVersion());
+        this.cacheFile = TransformerUtil.getCached(null, this.generatedJarPath, cacheVersion);
         if (this.cacheFile.isUpToDate()) {
             this.bfu.getGenerator().loadExisting(this.generatedJarPath);
         }

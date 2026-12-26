@@ -11,11 +11,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
 
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.impl.launch.FabricMixinBootstrap;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.VersionOverrides;
@@ -40,10 +42,12 @@ import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.locator.ConnectorFabricModMetadata;
 import org.sinytra.connector.locator.DependencyResolver;
 import org.sinytra.connector.locator.EmbeddedDependencies;
-import org.sinytra.connector.service.FabricMixinBootstrap;
+import org.sinytra.connector.transformer.DependencyConfiguration;
+import org.sinytra.connector.transformer.TransformerBytecodeProvider;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.jar.SimpleClassLookup;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
+import org.sinytra.connector.util.ConnectorConfig;
 import org.sinytra.connector.util.ConnectorUtil;
 
 public class ConnectorTransformerEnvironment implements TransformerEnvironment {
@@ -58,9 +62,21 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
                     MixinLaunchPluginLegacy.class, "transformerLoader", ILaunchPluginService.ITransformerLoader.class));
 
     private final Collection<IModFile> loadedModFiles;
+    private final DependencyConfiguration dependencies;
 
     public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles) {
         this.loadedModFiles = loadedModFiles;
+        var knownMods = loadedModFiles.stream()
+                .flatMap(file -> file.getModInfos().stream())
+                .map(mod -> mod.getModId())
+                .collect(Collectors.toSet());
+        this.dependencies = new DependencyConfiguration(knownMods,
+                ConnectorConfig.INSTANCE.get().globalModAliases().asMap());
+    }
+
+    @Override
+    public DependencyConfiguration getDependencyConfiguration() {
+        return this.dependencies;
     }
 
     @Override
@@ -135,10 +151,11 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
     }
 
     @Override
-    public void setGlobalBytecodeLoader(@Nullable ILaunchPluginService.ITransformerLoader loader) {
+    public void setGlobalBytecodeLoader(@Nullable TransformerBytecodeProvider loader) {
         try {
             MixinLaunchPluginLegacy plugin = (MixinLaunchPluginLegacy) MixinService.getService().getBytecodeProvider();
-            TRANSFORMER_LOADER_FIELD.set(plugin, loader);
+            ILaunchPluginService.ITransformerLoader bridge = loader == null ? null : loader::getByteCode;
+            TRANSFORMER_LOADER_FIELD.set(plugin, bridge);
         } catch (Throwable t) {
             throw new RuntimeException(t);
         }
@@ -151,12 +168,12 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     @Override
     public int getFabricMixinCompatibility(LoaderModMetadata metadata) {
-        return FabricMixinBootstrap.MixinConfigDecorator.getMixinCompat(metadata);
+        return FabricMixinBootstrap.getMixinCompat(metadata);
     }
 
     @Override
     public String getJarCacheVersion() {
-        return EmbeddedDependencies.getJarCacheVersion();
+        return EmbeddedDependencies.getJarCacheVersion() + this.dependencies.cacheKey();
     }
 
     private record FMLProgressMeter(ProgressMeter handle) implements TransformProgressMeter {

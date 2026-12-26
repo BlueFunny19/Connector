@@ -39,7 +39,8 @@ class DistributionTest {
                     "cpw.mods.modlauncher.api.ITransformationService",
                     "net.neoforged.neoforgespi.coremod.ICoreMod",
                     "net.neoforged.neoforgespi.locating.IDependencyLocator",
-                    "net.neoforged.neoforgespi.locating.IModFileCandidateLocator")) {
+                    "net.neoforged.neoforgespi.locating.IModFileCandidateLocator",
+                    "org.sinytra.connector.transformer.api.TransformerPlugin")) {
                 String path = "META-INF/services/" + service;
                 var entry = jar.getJarEntry(path);
                 assertNotNull(entry, path);

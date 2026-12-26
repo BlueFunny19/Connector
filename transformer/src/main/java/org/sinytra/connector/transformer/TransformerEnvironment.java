@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
 
-import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.impl.metadata.DependencyOverrides;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
@@ -38,11 +37,16 @@ public interface TransformerEnvironment {
 
     Supplier<DependencyOverrides> getDependencyOverrides();
 
-    void setGlobalBytecodeLoader(@Nullable ILaunchPluginService.ITransformerLoader loader);
+    void setGlobalBytecodeLoader(@Nullable TransformerBytecodeProvider loader);
 
     RuntimeException onTransformationError(String msg, Throwable throwable);
 
     int getFabricMixinCompatibility(LoaderModMetadata metadata);
 
     String getJarCacheVersion();
+
+    @Nullable
+    default DependencyConfiguration getDependencyConfiguration() {
+        return null;
+    }
 }

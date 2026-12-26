@@ -23,7 +23,7 @@ import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
 import cpw.mods.jarhandling.JarMetadata;
-import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import net.fabricmc.loader.impl.util.SystemProperties;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.Marker;
@@ -33,7 +33,9 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import net.neoforged.art.api.ClassProvider;
 
 import org.sinytra.adapter.api.AuditTrail;
+import org.sinytra.connector.transformer.TransformerBytecodeProvider;
 import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.plugin.PluginManager;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
 import org.sinytra.connector.transformer.transform.TransformerUtil;
 
@@ -44,9 +46,15 @@ public final class JarTransformer {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private final TransformerEnvironment environment;
+    private final PluginManager plugins;
 
     public JarTransformer(TransformerEnvironment environment) {
         this.environment = environment;
+        String cacheVersion = environment.getJarCacheVersion();
+        if (Boolean.getBoolean(SystemProperties.DISABLE_ENVIRONMENT_STRIP)) {
+            cacheVersion += ",no-strip";
+        }
+        this.plugins = PluginManager.load(cacheVersion);
     }
 
     public List<TransformedFabricModPath> transform(List<TransformableJar> jars, List<Path> libs) {
@@ -77,7 +85,7 @@ public final class JarTransformer {
         FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment);
         FabricModPath path = new FabricModPath(output, metadata);
         TransformerUtil.CacheFile cacheFile = TransformerUtil.getCached(input.toPath(), output,
-                this.environment.getJarCacheVersion());
+                this.plugins.cacheVersion());
         String moduleName = getModuleName(input.toPath());
         return new TransformableJar(input, path, cacheFile, moduleName);
     }
@@ -92,10 +100,10 @@ public final class JarTransformer {
             JarTransformInstance transformInstance;
             try {
                 ClassProvider classProvider = this.environment.getRuntimeClassProvider(libs);
-                ILaunchPluginService.ITransformerLoader loader = name -> classProvider
+                TransformerBytecodeProvider loader = name -> classProvider
                         .getClassBytes(name.replace('.', '/')).orElseThrow(() -> new ClassNotFoundException(name));
                 this.environment.setGlobalBytecodeLoader(loader);
-                transformInstance = new JarTransformInstance(this.environment, classProvider, libs);
+                transformInstance = new JarTransformInstance(this.environment, classProvider, libs, this.plugins);
             } finally {
                 initProgress.complete();
             }

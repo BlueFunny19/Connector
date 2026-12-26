@@ -1,3 +1,4 @@
+import com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer
 import com.github.jengelman.gradle.plugins.shadow.transformers.ResourceTransformer
 import com.github.jengelman.gradle.plugins.shadow.transformers.TransformerContext
 import org.apache.tools.zip.ZipOutputStream
@@ -57,6 +58,9 @@ dependencies {
     compileOnly(libs.annotations)
     implementation(libs.mojang.logging)
     implementation(libs.modlauncher)
+    implementation(libs.fml) {
+        isTransitive = false
+    }
     implementation(libs.securejarhandler)
     implementation(libs.mixin)
 
@@ -75,7 +79,10 @@ tasks {
         manifest {
             attributes(
                 "Main-Class" to "org.sinytra.connector.transformer.runner.cli.Main",
-                "Implementation-Version" to project.version
+                "Implementation-Version" to project.version,
+                // SecureJarHandler on 1.21.1 reads the JDK's jar internals when Probe opens a mod.
+                "Add-Opens" to "java.base/java.lang.invoke java.base/java.util.jar",
+                "Add-Exports" to "java.base/sun.security.util"
             )
         }
     }
@@ -84,6 +91,10 @@ tasks {
         configurations = project.configurations.named("runtimeClasspath").map { listOf(it, shade) }
         from(sourceSets.main.map { it.output }, runner.output)
 
+        filesMatching("META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat") {
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
+        transform<Log4j2PluginsCacheFileTransformer>()
         mergeServiceFiles()
         transform(Log4JConfigTransformer(runner.output.resourcesDir))
     }

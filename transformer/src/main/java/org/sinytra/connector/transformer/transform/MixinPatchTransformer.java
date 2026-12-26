@@ -1,18 +1,27 @@
 package org.sinytra.connector.transformer.transform;
 
-import static cpw.mods.modlauncher.api.LambdaExceptionUtils.rethrowConsumer;
-
 import java.io.IOException;
 import java.io.Reader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
-import com.google.gson.*;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
+import net.fabricmc.loader.api.SemanticVersion;
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.VersionParsingException;
+import net.fabricmc.loader.impl.util.SystemProperties;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -25,7 +34,6 @@ import net.neoforged.art.api.Transformer;
 import org.sinytra.adapter.api.ClassTransformer;
 import org.sinytra.adapter.api.DynamicPatches;
 import org.sinytra.adapter.api.MethodPatch;
-import org.sinytra.adapter.api.MixinClassGenerator;
 import org.sinytra.adapter.api.PatchEnvironment;
 import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.adapter.api.Patcher;
@@ -36,8 +44,8 @@ import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.patch.EnvironmentStripperTransformer;
 
 public class MixinPatchTransformer implements Transformer {
-    private static final List<MethodPatch> PRIORITY_PATCHES = MixinPatches.getPriorityPatches();
-    private static final List<MethodPatch> PATCHES = MixinPatches.getPatches();
+    private static final String MIXINEXTRAS_MIN_VERSION = "0.5.0";
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private final PatchEnvironment environment;
@@ -50,113 +58,119 @@ public class MixinPatchTransformer implements Transformer {
     private final Patcher patcher;
 
     public MixinPatchTransformer(TransformerEnvironment runtimeEnvironment, PatchEnvironment environment,
-            List<? extends MethodPatch> extraPatches, @Nullable Collection<String> transformMixinClasses) {
+            List<MethodPatch> patches, @Nullable Collection<String> transformMixinClasses) {
         this.environment = environment;
         this.transformMixinClasses = transformMixinClasses;
 
-        this.classTransforms = List.of(
-                new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType()),
-                new FieldTypeUsageTransformer());
+        this.classTransforms = Boolean.getBoolean(SystemProperties.DISABLE_ENVIRONMENT_STRIP)
+                ? List.of(new FieldTypeUsageTransformer())
+                : List.of(new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType()),
+                        new FieldTypeUsageTransformer());
 
-        List<MethodPatch> allPatches = Stream.of(PRIORITY_PATCHES, extraPatches, PATCHES)
-                .<MethodPatch>flatMap(Collection::stream)
-                .toList();
         this.patcher = Patcher.builder(this.environment)
                 .classTransformers(DynamicPatches.CLASS_PATCHES)
-                .methodTransformers(DynamicPatches.methodTransformers(allPatches))
+                .methodTransformers(DynamicPatches.methodTransformers(patches))
                 .build();
     }
 
     public void finalize(Path zipRoot, Collection<String> configs,
             Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles, Set<String> dirtyRefmaps)
             throws IOException {
-        Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses = this.environment.classGenerator()
-                .getGeneratedMixinClasses();
-        if (!generatedMixinClasses.isEmpty()) {
-            for (String config : configs) {
-                Path entry = zipRoot.resolve(config);
-                if (Files.exists(entry)) {
-                    try (Reader reader = Files.newBufferedReader(entry)) {
-                        JsonElement element = JsonParser.parseReader(reader);
-                        JsonObject json = element.getAsJsonObject();
-                        if (json.has("package")) {
-                            String pkg = json.get("package").getAsString();
-                            Map<String, MixinClassGenerator.GeneratedClass> mixins = getMixinsInPackage(pkg,
-                                    generatedMixinClasses);
-                            if (!mixins.isEmpty()) {
-                                JsonArray jsonMixins = json.has("mixins")
-                                        ? json.get("mixins").getAsJsonArray()
-                                        : new JsonArray();
-                                LOGGER.info("Adding {} mixins to config {}", mixins.size(), config);
-                                mixins.keySet().forEach(jsonMixins::add);
-                                json.add("mixins", jsonMixins);
+        var generatedClasses = new ArrayList<>(this.environment.classGenerator().getGeneratedMixinClasses().keySet());
+        generatedClasses.sort(String::compareTo);
 
-                                String output = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()
-                                        .toJson(json);
-                                Files.writeString(entry, output, StandardCharsets.UTF_8);
+        for (String config : configs) {
+            Path entry = zipRoot.resolve(config);
+            if (!Files.exists(entry)) {
+                continue;
+            }
 
-                                // Update refmap
-                                if (json.has("refmap")) {
-                                    String refmapName = json.get("refmap").getAsString();
-                                    if (dirtyRefmaps.contains(refmapName)) {
-                                        MappingAwareReferenceMapper.SimpleRefmap refmap = refmapFiles.get(refmapName);
-                                        Path path = zipRoot.resolve(refmapName);
-                                        if (Files.exists(path)) {
-                                            String refmapString = new GsonBuilder().disableHtmlEscaping()
-                                                    .setPrettyPrinting().create().toJson(refmap);
-                                            Files.writeString(path, refmapString, StandardCharsets.UTF_8);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
+            JsonObject json;
+            try (Reader reader = Files.newBufferedReader(entry)) {
+                json = JsonParser.parseReader(reader).getAsJsonObject();
+            }
+            boolean changed = requireMixinExtrasVersion(json, config);
+
+            if (json.has("package") && !generatedClasses.isEmpty()) {
+                String prefix = json.get("package").getAsString().replace('.', '/') + "/";
+                JsonArray mixins = json.has("mixins") ? json.getAsJsonArray("mixins") : new JsonArray();
+                // Multiple configurations can share a package. Emit each generated mixin once.
+                boolean added = generatedClasses.removeIf(name -> {
+                    if (!name.startsWith(prefix)) {
+                        return false;
+                    }
+                    mixins.add(name.substring(prefix.length()).replace('/', '.'));
+                    return true;
+                });
+
+                if (added) {
+                    json.add("mixins", mixins);
+                    changed = true;
+                }
+            }
+
+            if (changed) {
+                Files.writeString(entry, GSON.toJson(json));
+            }
+        }
+
+        for (String name : dirtyRefmaps) {
+            Path path = zipRoot.resolve(name);
+            if (refmapFiles.containsKey(name) && Files.isRegularFile(path)) {
+                Files.writeString(path, GSON.toJson(refmapFiles.get(name)));
+            }
+        }
+
+        stripMissingProviders(zipRoot);
+    }
+
+    static void stripMissingProviders(Path zipRoot) throws IOException {
+        Path services = zipRoot.resolve("META-INF/services");
+        if (!Files.isDirectory(services)) {
+            return;
+        }
+
+        try (Stream<Path> stream = Files.list(services)) {
+            for (Path path : stream.filter(Files::isRegularFile).toList()) {
+                List<String> providers = Files.readAllLines(path);
+                boolean removed = providers.removeIf(line -> {
+                    String provider = line.split("#", 2)[0].trim();
+                    return !provider.isEmpty()
+                            && !Files.isRegularFile(zipRoot.resolve(provider.replace('.', '/') + ".class"));
+                });
+
+                if (removed) {
+                    if (providers.stream().allMatch(line -> line.isBlank() || line.stripLeading().startsWith("#"))) {
+                        Files.delete(path);
+                    } else {
+                        Files.write(path, providers);
                     }
                 }
             }
         }
-        // Strip unused service providers
-        Path services = zipRoot.resolve("META-INF/services");
-        if (Files.exists(services)) {
-            try (Stream<Path> stream = Files.walk(services)) {
-                stream
-                        .filter(Files::isRegularFile)
-                        .forEach(rethrowConsumer(path -> {
-                            String serviceName = path.getFileName().toString();
-                            List<String> providers = Files.readAllLines(path);
-                            List<String> existingProviders = providers.stream()
-                                    .filter(cls -> Files.exists(zipRoot.resolve(cls.replace('.', '/') + ".class")))
-                                    .toList();
-                            int diff = providers.size() - existingProviders.size();
-                            if (diff > 0) {
-                                LOGGER.debug("Removing {} nonexistent service providers for service {}", diff,
-                                        serviceName);
-                                if (existingProviders.isEmpty()) {
-                                    Files.delete(path);
-                                } else {
-                                    String newText = String.join("\n", existingProviders);
-                                    Files.writeString(path, newText, StandardCharsets.UTF_8);
-                                }
-                            }
-                        }));
-            }
-        }
     }
 
-    private Map<String, MixinClassGenerator.GeneratedClass> getMixinsInPackage(String mixinPackage,
-            Map<String, MixinClassGenerator.GeneratedClass> generatedMixinClasses) {
-        Map<String, MixinClassGenerator.GeneratedClass> classes = new HashMap<>();
-        for (Map.Entry<String, MixinClassGenerator.GeneratedClass> entry : generatedMixinClasses.entrySet()) {
-            String name = entry.getKey();
-            String className = name.replace('/', '.');
-            if (className.startsWith(mixinPackage)) {
-                String specificPart = className.substring(mixinPackage.length() + 1);
-                classes.put(specificPart, entry.getValue());
-                generatedMixinClasses.remove(name);
-            }
+    static boolean requireMixinExtrasVersion(JsonObject json, String config) {
+        JsonObject mixinExtras = json.get("mixinextras") instanceof JsonObject object ? object : new JsonObject();
+        JsonElement declared = mixinExtras.has("minVersion")
+                ? mixinExtras.get("minVersion")
+                : json.get("minMixinExtrasVersion");
+        if (declared != null && declared.isJsonPrimitive()
+                && isGreaterOrEqual(declared.getAsString(), MIXINEXTRAS_MIN_VERSION)) {
+            return false;
         }
-        return classes;
+        LOGGER.debug("Requiring MixinExtras {} in config {}", MIXINEXTRAS_MIN_VERSION, config);
+        mixinExtras.addProperty("minVersion", MIXINEXTRAS_MIN_VERSION);
+        json.add("mixinextras", mixinExtras);
+        return true;
+    }
+
+    private static boolean isGreaterOrEqual(String version, String minimum) {
+        try {
+            return SemanticVersion.parse(version).compareTo((Version) SemanticVersion.parse(minimum)) >= 0;
+        } catch (VersionParsingException e) {
+            return false;
+        }
     }
 
     @Override
