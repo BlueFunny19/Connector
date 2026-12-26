@@ -3,7 +3,6 @@ package org.sinytra.connector.transformer.jar;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.Map.Entry;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -22,12 +21,12 @@ import net.fabricmc.loader.impl.metadata.*;
 import org.slf4j.Logger;
 
 import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 import org.sinytra.connector.transformer.transform.TransformerUtil;
 
 public class FabricJarReader {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String LOOM_GENERATED_PROPERTY = "fabric-loom:generated";
-    private static final String OVERRIDES_PROPERTY = "connector:overrides";
     private static final String LOOM_REMAP_ATTRIBUTE = "Fabric-Loom-Remap";
 
     public static FabricModFileMetadata readModMetadata(File input, TransformerEnvironment environment)
@@ -42,8 +41,8 @@ public class FabricJarReader {
                 VersionOverrides versionOverrides = environment.getVersionOverrides();
                 DependencyOverrides dependencyOverrides = environment.getDependencyOverrides().get();
                 LoaderModMetadata rawMetadata = ModMetadataParser.parseMetadata(
-                        preProcessMetadata(ins),
-                        "",
+                        preProcessMetadata(ins, environment),
+                        input.getPath(),
                         Collections.emptyList(),
                         versionOverrides,
                         dependencyOverrides,
@@ -159,25 +158,18 @@ public class FabricJarReader {
         return false;
     }
 
-    private static InputStream preProcessMetadata(InputStream ins) {
+    private static InputStream preProcessMetadata(InputStream ins, TransformerEnvironment environment) {
         JsonObject root = JsonParser.parseReader(new InputStreamReader(ins, StandardCharsets.UTF_8)).getAsJsonObject();
 
-        JsonObject custom = root.getAsJsonObject("custom");
-        if (custom != null) {
-            JsonObject overrides = custom.getAsJsonObject(OVERRIDES_PROPERTY);
-            if (overrides != null) {
-                for (Entry<String, JsonElement> entry : overrides.entrySet()) {
-                    root.add(entry.getKey(), entry.getValue());
-                }
-            }
-        }
+        var transformer = new FabricMetadataTransformer(environment.getDependencyConfiguration());
+        transformer.prepareForDiscovery(root);
 
         String json = new Gson().toJson(root);
         return new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static boolean hasMixinConfigOverrides(LoaderModMetadata metadata) {
-        return Optional.ofNullable(metadata.getCustomValue(OVERRIDES_PROPERTY))
+        return Optional.ofNullable(metadata.getCustomValue(FabricMetadataTransformer.OVERRIDES_PROPERTY))
                 .map(val -> val.getType() == CvType.OBJECT && val.getAsObject().containsKey("mixins"))
                 .orElse(false);
     }

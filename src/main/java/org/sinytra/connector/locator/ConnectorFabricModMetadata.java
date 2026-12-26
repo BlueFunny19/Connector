@@ -19,7 +19,6 @@ import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.NestedJarEntry;
 
 import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
-import org.sinytra.connector.util.ConnectorUtil;
 
 /**
  * A wrapper around {@link LoaderModMetadata} allowing us to tweak certain properties
@@ -87,7 +86,7 @@ public class ConnectorFabricModMetadata implements LoaderModMetadata {
 
     @Override
     public List<EntrypointMetadata> getEntrypoints(String type) {
-        return ConnectorUtil.filterMixinExtrasEntrypoints(this.wrapped.getEntrypoints(type));
+        return this.wrapped.getEntrypoints(type);
     }
 
     @Override

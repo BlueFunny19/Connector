@@ -117,7 +117,6 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     @Override
     public LoaderModMetadata wrapModMetadata(LoaderModMetadata metadata) {
-        DependencyResolver.removeAliasedModDependencyConstraints(metadata);
         return new ConnectorFabricModMetadata(metadata);
     }
 

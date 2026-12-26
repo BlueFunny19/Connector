@@ -1,21 +1,21 @@
 package org.sinytra.connector;
 
+import java.nio.file.Path;
+import java.util.*;
+
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
+import org.slf4j.Logger;
+
 import net.neoforged.fml.ModLoadingIssue;
 import net.neoforged.fml.loading.LoadingModList;
-import net.neoforged.fml.loading.moddiscovery.ModInfo;
 import net.neoforged.fml.loading.progress.ProgressMeter;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.language.IModInfo;
-import org.sinytra.connector.util.ConnectorConfig;
-import org.sinytra.connector.util.ConnectorUtil;
-import org.slf4j.Logger;
 
-import java.nio.file.Path;
-import java.util.*;
+import org.sinytra.connector.util.ConnectorUtil;
 
 public class ConnectorEarlyLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -28,7 +28,8 @@ public class ConnectorEarlyLoader {
     private static final List<ModLoadingIssue> LOADING_EXCEPTIONS = new ArrayList<>();
 
     /**
-     * @param modid the mod id to look up
+     * @param modid
+     *            the mod id to look up
      * @return whether a mod with the given modid is loaded via Connector
      */
     public static boolean isConnectorMod(String modid) {
@@ -59,9 +60,11 @@ public class ConnectorEarlyLoader {
 
     /**
      * Nicely wraps the exception message in a color coded format for easier readability.
-     * 
-     * @param t the encountered exception
-     * @param message simple error message to show
+     *
+     * @param t
+     *            the encountered exception
+     * @param message
+     *            simple error message to show
      */
     public static void addGenericLoadingException(Throwable t, String message) {
         addGenericLoadingException(createGenericLoadingIssue(t, message));
@@ -74,18 +77,20 @@ public class ConnectorEarlyLoader {
     public static void addGenericLoadingException(List<ModLoadingIssue> issues) {
         if (LoadingModList.get() != null) {
             LoadingModList.get().getModLoadingIssues().addAll(issues);
-        }
-        else {
+        } else {
             LOADING_EXCEPTIONS.addAll(issues);
         }
     }
 
     public static ModLoadingIssue createGenericLoadingIssue(Throwable original, String message) {
-        return createLoadingIssue(original, "§e[Connector]§r {0}\n§c{1}§7: {2}§r", true, message, original.getClass().getName(), original.getMessage());
+        return createLoadingIssue(original, "§e[Connector]§r {0}\n§c{1}§7: {2}§r", true, message,
+                original.getClass().getName(), original.getMessage());
     }
 
-    public static ModLoadingIssue createLoadingIssue(Throwable original, String message, boolean keepOriginal, Object... args) {
-        return new ModLoadingIssue(ModLoadingIssue.Severity.ERROR, message, Arrays.asList(args), keepOriginal ? original : null, null, null, null);
+    public static ModLoadingIssue createLoadingIssue(Throwable original, String message, boolean keepOriginal,
+            Object... args) {
+        return new ModLoadingIssue(ModLoadingIssue.Severity.ERROR, message, Arrays.asList(args),
+                keepOriginal ? original : null, null, null, null);
     }
 
     public static void addConnectorModPath(Path path) {
@@ -95,7 +100,7 @@ public class ConnectorEarlyLoader {
     public static boolean isConnectorMod(Path path) {
         return CONNECTOR_MOD_PATHS.contains(path);
     }
-    
+
     /**
      * Run initial fabric loader setup. Any exceptions thrown are ignored and re-thrown later during FML load.
      *
@@ -111,25 +116,20 @@ public class ConnectorEarlyLoader {
         LOGGER.debug("Starting early connector loader setup");
         ProgressMeter progress = StartupNotificationManager.prependProgressBar("[Connector] Early Setup", 0);
         try {
-            List<String> hiddenMods = ConnectorConfig.INSTANCE.get().hiddenMods();
-            // Find all connector loader mods
-            List<ModInfo> mods = LoadingModList.get().getMods().stream()
-                .filter(mod -> {
-                    if (mod.getOwningFile().getFileProperties().containsKey(ConnectorUtil.CONNECTOR_MARKER)) {
-                        CONNECTOR_MODIDS.add(mod.getModId());
-                        CONNECTOR_MODS.add(mod);
-                        return true;
-                    }
-                    return !hiddenMods.contains(mod.getModId());
-                })
-                .toList();
-            // Propagate mods to fabric
+            var mods = LoadingModList.get().getMods();
+            for (var mod : mods) {
+                if (mod.getOwningFile().getFileProperties().containsKey(ConnectorUtil.CONNECTOR_MARKER)) {
+                    CONNECTOR_MODIDS.add(mod.getModId());
+                    CONNECTOR_MODS.add(mod);
+                }
+            }
             FabricLoaderImpl.INSTANCE.addFmlMods(mods);
         } catch (Throwable t) {
             LOGGER.error("Encountered error during early mod setup", t);
             addGenericLoadingException(t, "Encountered an error during early mod setup");
+        } finally {
+            progress.complete();
         }
-        progress.complete();
     }
 
     public static void setup() {
@@ -147,11 +147,13 @@ public class ConnectorEarlyLoader {
         ProgressMeter progress = StartupNotificationManager.prependProgressBar("[Connector] PreLaunch", 0);
         try {
             // Invoke prelaunch entrypoint
-            FabricLoader.getInstance().invokeEntrypoints("preLaunch", PreLaunchEntrypoint.class, PreLaunchEntrypoint::onPreLaunch);
+            FabricLoader.getInstance().invokeEntrypoints("preLaunch", PreLaunchEntrypoint.class,
+                    PreLaunchEntrypoint::onPreLaunch);
         } catch (Throwable t) {
             LOGGER.error("Encountered an error in prelaunch entrypoint", t);
             addGenericLoadingException(t, "Encountered an error in prelaunch entrypoint");
+        } finally {
+            progress.complete();
         }
-        progress.complete();
     }
 }

@@ -92,6 +92,33 @@ class FabricMetadataTransformerTest {
     }
 
     @Test
+    void resolvesTheSameOverridesDuringDiscoveryAndConversion() {
+        String input = """
+                {
+                  "id": "example-mod",
+                  "depends": {"absent": "*"},
+                  "custom": {
+                    "connector:overrides": {
+                      "depends": {"fabricloader": ">=0.19.5", "fabric-api": ">=0.116.15+1.21.1"}
+                    }
+                  }
+                }
+                """;
+        var discovery = JsonParser.parseString(input).getAsJsonObject();
+        new FabricMetadataTransformer(null).prepareForDiscovery(discovery);
+        var output = transform(input, null);
+
+        assertEquals("example-mod", discovery.get("id").getAsString());
+        assertEquals("example_mod", output.get("id").getAsString());
+        assertEquals(discovery.get("depends"), output.get("depends"));
+        var depends = discovery.getAsJsonObject("depends");
+        assertFalse(depends.has("absent"));
+        assertEquals(">=0.19.5", depends.get("fabricloader").getAsString());
+        assertEquals(">=0.116+1.21.1", depends.get("fabric-api").getAsString());
+        assertTrue(discovery.getAsJsonObject("custom").get("connector:active").getAsBoolean());
+    }
+
+    @Test
     void removesTheDiscoveryPlaceholder() {
         var transformer = new FabricMetadataTransformer(null);
         var placeholder = ResourceEntry.create("META-INF/neoforge.mods.toml", 0, new byte[0]);

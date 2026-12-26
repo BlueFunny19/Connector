@@ -21,6 +21,7 @@ import org.sinytra.connector.transformer.DependencyConfiguration;
 
 public final class FabricMetadataTransformer implements Transformer {
     private static final String NORMALIZER_SUFFIX = "_nojpms";
+    public static final String OVERRIDES_PROPERTY = "connector:overrides";
     private static final String FAPI_MODID = "fabric-api";
     private static final Pattern PATCH_VERSION = Pattern.compile(
             "(?<![\\w.+-])(\\d+\\.\\d+)\\.\\d+(?:\\.\\d+)*");
@@ -30,7 +31,7 @@ public final class FabricMetadataTransformer implements Transformer {
             .disableHtmlEscaping()
             .create();
     // Never run entrypoints matching these values
-    public static final Collection<String> DISABLED_MIXINEXTRAS_ENTRYPOINTS = Set.of(
+    private static final Collection<String> DISABLED_MIXINEXTRAS_ENTRYPOINTS = Set.of(
             // Mixinextras initializes itself from within its own mixin config plugin.
             // Attempting to initialize it from an entrypoint at the GAME layer will result in an "attempted duplicate
             // class definition" error
@@ -115,7 +116,8 @@ public final class FabricMetadataTransformer implements Transformer {
 
         String source = new String(entry.getData(), StandardCharsets.UTF_8);
         JsonObject metadata = JsonParser.parseString(source).getAsJsonObject();
-        processMetadata(metadata);
+        prepareForDiscovery(metadata);
+        normalizeId(metadata);
 
         byte[] data = GSON.toJson(metadata).getBytes(StandardCharsets.UTF_8);
         return ResourceEntry.create(entry.getName(), entry.getTime(), data);
@@ -127,7 +129,7 @@ public final class FabricMetadataTransformer implements Transformer {
         return RESERVED.contains(name) ? name + NORMALIZER_SUFFIX : name;
     }
 
-    private void processMetadata(JsonObject json) {
+    private static void normalizeId(JsonObject json) {
         String modId = json.get("id").getAsString();
         String normalized = normalizeModId(modId);
         if (!normalized.equals(modId)) {
@@ -138,6 +140,19 @@ public final class FabricMetadataTransformer implements Transformer {
                 provides.add(modId);
             }
             json.add("provides", provides);
+        }
+    }
+
+    /**
+     * Apply the same changes before dependency resolution and when writing the transformed jar.
+     * Keep the original ID during discovery so Fabric version and dependency overrides still match.
+     */
+    public void prepareForDiscovery(JsonObject json) {
+        JsonObject custom = json.getAsJsonObject("custom");
+        if (custom != null && custom.get(OVERRIDES_PROPERTY) instanceof JsonObject overrides) {
+            for (var entry : overrides.entrySet()) {
+                json.add(entry.getKey(), entry.getValue().deepCopy());
+            }
         }
 
         JsonObject entrypoints = json.getAsJsonObject("entrypoints");
@@ -162,9 +177,10 @@ public final class FabricMetadataTransformer implements Transformer {
             }
         }
 
-        JsonObject custom = Objects.requireNonNullElseGet(json.getAsJsonObject("custom"), JsonObject::new);
-        custom.addProperty(TransformerUtil.METADATA_MARKER, true);
-        json.add("custom", custom);
+        if (json.get("custom") == null) {
+            json.add("custom", new JsonObject());
+        }
+        json.getAsJsonObject("custom").addProperty(TransformerUtil.METADATA_MARKER, true);
     }
 
     private static boolean isMixinExtrasEntrypoint(JsonElement entry) {
