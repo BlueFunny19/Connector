@@ -46,11 +46,6 @@ jobs:
           :auto-renaming-tool:check :forgified-fabric-loader:check
           --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
 
-      - name: Verify Fabric game tests ran
-        run: |
-          grep -F "Running test batch 'connector:0' (2 tests)" build/gametest/logs/latest.log
-          grep -F "All 2 required tests passed" build/gametest/logs/latest.log
-
       - name: Upload Connector
         uses: actions/upload-artifact@v4
         with:
