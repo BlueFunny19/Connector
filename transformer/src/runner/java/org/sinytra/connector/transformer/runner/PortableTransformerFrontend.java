@@ -36,8 +36,8 @@ public final class PortableTransformerFrontend {
         MixinBootstrap.init();
         Files.createDirectories(outputDir);
         Path tempDir = outputDir.resolve("temp");
-        var environment = new PortableRuntimeEnvironment(outputDir, outputDir.resolve("audit_log.txt"),
-                cleanPath, outputDir.resolve("generated.jar"), gameVersion);
+        var workspace = new ProbeWorkspace(outputDir, sources, cleanPath, classPath);
+        var environment = new PortableRuntimeEnvironment(workspace, cleanPath, gameVersion);
         var transformer = new JarTransformer(environment);
 
         List<Path> libraries = new ArrayList<>(classPath);

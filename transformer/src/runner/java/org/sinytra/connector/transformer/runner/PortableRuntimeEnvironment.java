@@ -2,6 +2,7 @@ package org.sinytra.connector.transformer.runner;
 
 import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
@@ -28,18 +29,17 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
     private static final VersionOverrides VERSION_OVERRIDES = new VersionOverrides();
     private static final DependencyOverrides DEPENDENCY_OVERRIDES = new DependencyOverrides(Path.of("nonexistent"));
 
-    private final Path outputDir;
+    private final ProbeWorkspace workspace;
     private final Path auditLogPath;
     private final Path cleanPath;
     private final Path generatedJarPath;
     private final String mappedSuffix;
 
-    public PortableRuntimeEnvironment(Path outputDir, Path auditLogPath, Path cleanPath, Path generatedJarPath,
-            String gameVersion) {
-        this.outputDir = outputDir;
-        this.auditLogPath = auditLogPath;
+    public PortableRuntimeEnvironment(ProbeWorkspace workspace, Path cleanPath, String gameVersion) throws IOException {
+        this.workspace = workspace;
+        this.auditLogPath = workspace.output("audit_log.txt");
         this.cleanPath = cleanPath;
-        this.generatedJarPath = generatedJarPath;
+        this.generatedJarPath = workspace.jar("generated.jar");
         this.mappedSuffix = "_mapped_moj_" + gameVersion;
     }
 
@@ -74,8 +74,8 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
     }
 
     @Override
-    public Path createCachedJarPath(String name) {
-        return this.outputDir.resolve(name + this.mappedSuffix + ".jar");
+    public Path createCachedJarPath(String name) throws IOException {
+        return this.workspace.jar(name + this.mappedSuffix + ".jar");
     }
 
     @Override

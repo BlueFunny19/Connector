@@ -2,17 +2,38 @@ package org.sinytra.connector.transformer.runner.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
+import org.sinytra.connector.transformer.runner.PortableRuntimeEnvironment;
+import org.sinytra.connector.transformer.runner.ProbeWorkspace;
+
 class ProbeCliTest {
+    @Test
+    void protectsSourceCleanAndClasspathFilesInTheWorkDirectory(@TempDir Path directory) throws IOException {
+        Path original = Files.writeString(directory.resolve("generated.jar"), "original");
+        Path clean = Files.writeString(directory.resolve("clean.jar"), "clean");
+        Path dependency = Files.writeString(directory.resolve("lib_mapped_moj_1.21.1.jar"), "dependency");
+        var workspace = new ProbeWorkspace(directory, List.of(original), clean, List.of(dependency));
+
+        assertThrows(IOException.class, () -> new PortableRuntimeEnvironment(workspace, clean, "1.21.1"));
+        assertThrows(IOException.class, () -> workspace.output("clean.jar"));
+        assertThrows(IOException.class, () -> workspace.output("../outside.jar"));
+
+        assertThrows(IOException.class, () -> workspace.output(dependency.getFileName().toString()));
+        assertEquals("original", Files.readString(original));
+        assertEquals("dependency", Files.readString(dependency));
+    }
+
     @Test
     void replacesPreviousSuccessOnDiscoveryFailure(@TempDir Path directory) throws IOException {
         Path output = Files.writeString(directory.resolve("output.json"), """

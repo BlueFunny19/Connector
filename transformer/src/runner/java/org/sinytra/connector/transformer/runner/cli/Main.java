@@ -19,6 +19,7 @@ import picocli.CommandLine.Option;
 
 import org.sinytra.connector.transformer.runner.PortableTransformerFrontend;
 import org.sinytra.connector.transformer.runner.PortableTransformerFrontend.TransformOutput;
+import org.sinytra.connector.transformer.runner.ProbeWorkspace;
 
 @Command(name = "probe", subcommands = HelpCommand.class, mixinStandardHelpOptions = true)
 public class Main implements Callable<Integer> {
@@ -48,7 +49,8 @@ public class Main implements Callable<Integer> {
     public Integer call() throws Exception {
         LOGGER.info("Running Probe Transformer version {}", getVersion());
         Files.createDirectories(workDir);
-        Path output = workDir.resolve("output.json");
+        var workspace = new ProbeWorkspace(workDir, sources, cleanPath, classPath);
+        Path output = workspace.output("output.json");
         Files.deleteIfExists(output);
 
         Path primarySource = sources.getFirst();
