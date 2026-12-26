@@ -195,13 +195,11 @@ public final class FabricMetadataTransformer implements Transformer {
         }
 
         for (String modId : Set.copyOf(depends.keySet())) {
-            if (!config.knownMods().contains(modId)) {
-                String alternative = config.findAlternative(modId);
-                if (alternative != null) {
-                    depends.remove(modId);
-                    if (!depends.has(alternative)) {
-                        depends.addProperty(alternative, "*");
-                    }
+            String alternative = config.findAlternative(modId);
+            if (alternative != null) {
+                depends.remove(modId);
+                if (!depends.has(alternative)) {
+                    depends.addProperty(alternative, "*");
                 }
             }
         }

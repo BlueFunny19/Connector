@@ -4,32 +4,32 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 
 import com.google.common.hash.Hashing;
 import com.google.common.hash.HashingInputStream;
-
-import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
+import net.fabricmc.loader.impl.metadata.NestedJarEntry;
 
 public final class NestedJars {
     private NestedJars() {
     }
 
-    public static List<Path> extractDeclared(TransformableJar parent, Path directory) throws IOException {
-        var entries = parent.modPath().metadata().modMetadata().getJars();
+    public static Map<String, Path> extractDeclared(Path parent, Collection<NestedJarEntry> entries, Path directory)
+            throws IOException {
         if (entries.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
 
-        List<Path> paths = new ArrayList<>();
-        try (var jar = new JarFile(parent.input(), false)) {
+        Map<String, Path> paths = new LinkedHashMap<>();
+        try (var jar = new JarFile(parent.toFile(), false)) {
             for (var entry : entries) {
                 var file = jar.getJarEntry(entry.getFile());
                 if (file != null && !file.isDirectory()) {
-                    paths.add(extract(jar, file, directory));
+                    paths.put(entry.getFile(), extract(jar, file, directory));
                 }
             }
         }

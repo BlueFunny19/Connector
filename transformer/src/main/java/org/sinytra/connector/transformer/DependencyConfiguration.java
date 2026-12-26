@@ -9,6 +9,10 @@ import org.jetbrains.annotations.Nullable;
 public record DependencyConfiguration(Collection<String> knownMods, Map<String, Collection<String>> aliases) {
     @Nullable
     public String findAlternative(String modId) {
+        if (this.knownMods.contains(modId)) {
+            return null;
+        }
+
         return this.aliases.entrySet().stream()
                 .filter(entry -> entry.getValue().contains(modId) && this.knownMods.contains(entry.getKey()))
                 .map(Map.Entry::getKey)

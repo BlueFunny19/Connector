@@ -1,12 +1,17 @@
 package org.sinytra.connector.transformer.jar;
 
-import java.io.*;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
-import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 
 import com.google.gson.Gson;
@@ -17,9 +22,15 @@ import com.mojang.logging.LogUtils;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.api.metadata.CustomValue.CvType;
-import net.fabricmc.loader.impl.metadata.*;
+import net.fabricmc.loader.impl.metadata.DependencyOverrides;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import net.fabricmc.loader.impl.metadata.ModMetadataParser;
+import net.fabricmc.loader.impl.metadata.ParseMetadataException;
+import net.fabricmc.loader.impl.metadata.VersionOverrides;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
+import org.sinytra.connector.transformer.DependencyConfiguration;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 import org.sinytra.connector.transformer.transform.TransformerUtil;
@@ -29,39 +40,36 @@ public class FabricJarReader {
     private static final String LOOM_GENERATED_PROPERTY = "fabric-loom:generated";
     private static final String LOOM_REMAP_ATTRIBUTE = "Fabric-Loom-Remap";
 
-    public static FabricModFileMetadata readModMetadata(File input, TransformerEnvironment environment)
+    public static LoaderModMetadata readMetadata(Path path, VersionOverrides versions, DependencyOverrides overrides)
             throws IOException {
-        try (JarFile jarFile = new JarFile(input)) {
-            LoaderModMetadata metadata;
-            Collection<String> selectedConfigs;
-            Set<String> knownConfigs;
-            Set<String> configs;
-            boolean useExclusiveConfigs;
-            try (InputStream ins = jarFile.getInputStream(jarFile.getEntry(TransformerUtil.FABRIC_MOD_JSON))) {
-                VersionOverrides versionOverrides = environment.getVersionOverrides();
-                DependencyOverrides dependencyOverrides = environment.getDependencyOverrides().get();
-                LoaderModMetadata rawMetadata = ModMetadataParser.parseMetadata(
-                        preProcessMetadata(ins, environment),
-                        input.getPath(),
-                        Collections.emptyList(),
-                        versionOverrides,
-                        dependencyOverrides,
-                        false);
-                metadata = environment.wrapModMetadata(rawMetadata);
-                useExclusiveConfigs = hasMixinConfigOverrides(rawMetadata);
+        try (var jar = new JarFile(path.toFile(), false)) {
+            return readMetadata(jar, versions, overrides, null);
+        }
+    }
 
-                Map<EnvType, Collection<String>> envMixinConfigs = Map.of(
-                        EnvType.CLIENT, metadata.getMixinConfigs(EnvType.CLIENT),
-                        EnvType.SERVER, metadata.getMixinConfigs(EnvType.SERVER));
+    private static LoaderModMetadata readMetadata(JarFile jar, VersionOverrides versions, DependencyOverrides overrides,
+            @Nullable DependencyConfiguration dependencies) throws IOException {
+        try (var stream = jar.getInputStream(jar.getJarEntry(TransformerUtil.FABRIC_MOD_JSON))) {
+            return ModMetadataParser.parseMetadata(preProcessMetadata(stream, dependencies), jar.getName(),
+                    List.of(), versions, overrides, false);
+        } catch (ParseMetadataException e) {
+            throw new IOException("Invalid Fabric metadata in " + jar.getName(), e);
+        }
+    }
 
-                knownConfigs = envMixinConfigs.values().stream()
-                        .flatMap(Collection::stream)
-                        .collect(Collectors.toUnmodifiableSet());
-                selectedConfigs = envMixinConfigs.get(environment.getEnvType());
-                configs = new HashSet<>(selectedConfigs);
-            } catch (ParseMetadataException e) {
-                throw new RuntimeException(e);
-            }
+    public static FabricModFileMetadata readModMetadata(File input, TransformerEnvironment environment,
+            @Nullable LoaderModMetadata discovered) throws IOException {
+        try (var jarFile = new JarFile(input, false)) {
+            var raw = discovered != null
+                    ? discovered
+                    : readMetadata(jarFile, environment.getVersionOverrides(),
+                            environment.getDependencyOverrides().get(), environment.getDependencyConfiguration());
+            var metadata = environment.wrapModMetadata(raw);
+            boolean useExclusiveConfigs = hasMixinConfigOverrides(raw);
+            var selectedConfigs = metadata.getMixinConfigs(environment.getEnvType());
+            Set<String> knownConfigs = new HashSet<>(metadata.getMixinConfigs(EnvType.CLIENT));
+            knownConfigs.addAll(metadata.getMixinConfigs(EnvType.SERVER));
+            Set<String> configs = new HashSet<>(selectedConfigs);
             boolean containsAT = jarFile.getEntry(TransformerUtil.AT_PATH) != null;
 
             Set<String> refmaps = new HashSet<>();
@@ -158,10 +166,10 @@ public class FabricJarReader {
         return false;
     }
 
-    private static InputStream preProcessMetadata(InputStream ins, TransformerEnvironment environment) {
+    private static InputStream preProcessMetadata(InputStream ins, @Nullable DependencyConfiguration dependencies) {
         JsonObject root = JsonParser.parseReader(new InputStreamReader(ins, StandardCharsets.UTF_8)).getAsJsonObject();
 
-        var transformer = new FabricMetadataTransformer(environment.getDependencyConfiguration());
+        var transformer = new FabricMetadataTransformer(dependencies);
         transformer.prepareForDiscovery(root);
 
         String json = new Gson().toJson(root);

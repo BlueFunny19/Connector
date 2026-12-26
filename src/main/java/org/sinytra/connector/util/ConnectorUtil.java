@@ -12,13 +12,10 @@ import java.util.Set;
 
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
-import cpw.mods.modlauncher.api.ServiceRunner;
-import org.jetbrains.annotations.Nullable;
 import sun.misc.Unsafe;
 
 import net.neoforged.fml.loading.FMLPaths;
 
-import org.sinytra.connector.locator.EmbeddedDependencies;
 import org.sinytra.connector.transformer.transform.TransformerUtil;
 
 public final class ConnectorUtil {
@@ -46,10 +43,6 @@ public final class ConnectorUtil {
             "cloth_config", "cloth-config2",
             "playeranimator", "player-animator",
             "trinkets_updated", "trinkets");
-
-    public static void cache(@Nullable Path input, Path output, ServiceRunner action) {
-        TransformerUtil.cache(input, output, action, EmbeddedDependencies.getJarCacheVersion());
-    }
 
     public static boolean isValidURL(String str) {
         if (str == null) {

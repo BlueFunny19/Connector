@@ -23,6 +23,7 @@ import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
 import cpw.mods.jarhandling.JarMetadata;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.util.SystemProperties;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -74,28 +75,22 @@ public final class JarTransformer {
                 .toList();
     }
 
-    public TransformableJar cacheTransformableJar(File input) throws IOException {
-        return cacheTransformableJar(input, "");
-    }
-
-    public TransformableJar cacheNestedJar(Path input) throws IOException {
+    public TransformableJar cacheTransformableJar(Path path, boolean nested, @Nullable LoaderModMetadata discovered)
+            throws IOException {
         // NestedJars stores each artifact under its digest, independent of the containing mod.
-        String digest = input.getParent().getFileName().toString();
-        return cacheTransformableJar(input.toFile(), digest.substring(0, 12) + "-");
-    }
-
-    private TransformableJar cacheTransformableJar(File input, String prefix) throws IOException {
+        String prefix = nested ? path.getParent().getFileName().toString().substring(0, 12) + "-" : "";
+        File input = path.toFile();
         String name = input.getName();
         int extension = name.lastIndexOf('.');
         String stem = extension < 0 ? name : name.substring(0, extension);
         Path output = this.environment.createCachedJarPath(prefix + stem);
 
-        FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment);
-        FabricModPath path = new FabricModPath(output, metadata);
+        FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment, discovered);
+        FabricModPath modPath = new FabricModPath(output, metadata);
         TransformerUtil.CacheFile cacheFile = TransformerUtil.getCached(input.toPath(), output,
                 this.plugins.cacheVersion());
         String moduleName = getModuleName(input.toPath());
-        return new TransformableJar(input, path, cacheFile, moduleName);
+        return new TransformableJar(input, modPath, cacheFile, moduleName);
     }
 
     private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> paths, List<Path> libs) {

@@ -1,5 +1,8 @@
 package org.sinytra.connector.locator;
 
+import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
+
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -14,27 +17,54 @@ import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.api.metadata.ModEnvironment;
 import net.fabricmc.loader.api.metadata.Person;
+import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.metadata.EntrypointMetadata;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import net.fabricmc.loader.impl.metadata.ModDependencyImpl;
 import net.fabricmc.loader.impl.metadata.NestedJarEntry;
 
+import org.sinytra.connector.transformer.DependencyConfiguration;
 import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 
 /**
  * A wrapper around {@link LoaderModMetadata} allowing us to tweak certain properties
- * to accomodate FML constraints, such as the modid and mod version.
+ * to accommodate FML constraints, such as the modid and mod version.
  */
 public class ConnectorFabricModMetadata implements LoaderModMetadata {
     private final LoaderModMetadata wrapped;
     private final String normalModid;
 
-    public ConnectorFabricModMetadata(LoaderModMetadata wrapped) {
+    public ConnectorFabricModMetadata(LoaderModMetadata wrapped, DependencyConfiguration dependencies) {
         this.wrapped = wrapped;
         this.normalModid = FabricMetadataTransformer.normalizeModId(wrapped.getId());
+        applyAliases(dependencies);
+    }
+
+    private void applyAliases(DependencyConfiguration configuration) {
+        // Only now do we know every installed mod, including nested Fabric and native providers.
+        var required = new HashSet<String>();
+        for (var dependency : getDependencies()) {
+            if (dependency.getKind() == ModDependency.Kind.DEPENDS) {
+                required.add(dependency.getModId());
+            }
+        }
+
+        var result = new ArrayList<ModDependency>();
+        for (var dependency : getDependencies()) {
+            var alternative = dependency.getKind() == ModDependency.Kind.DEPENDS
+                    ? configuration.findAlternative(dependency.getModId())
+                    : null;
+            if (alternative == null) {
+                result.add(dependency);
+            } else if (required.add(alternative)) {
+                result.add(uncheck(() -> new ModDependencyImpl(ModDependency.Kind.DEPENDS, alternative, List.of("*"))));
+            }
+        }
+        setDependencies(result);
     }
 
     /**
-     * Adjust version to accomodate Java Module System requirements
+     * Adjust version to accommodate Java Module System requirements
      */
     private static String normalizeVersion(String version) {
         return version.replace("+", "_");
@@ -119,6 +149,7 @@ public class ConnectorFabricModMetadata implements LoaderModMetadata {
         Set<String> provides = new HashSet<>(this.wrapped.getProvides());
         String normalized = getId();
         // Remove normalized modid from provided ids to prevent duplicates
+        provides.addAll(FabricLoaderImpl.INSTANCE.getModAliases(normalized));
         provides.remove(normalized);
         // If we modified the modid, provide the original
         String original = this.wrapped.getId();

@@ -34,16 +34,16 @@ public final class FabricModMetadataParser {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public static IModFileInfo createForgeMetadata(IModFile modFile, ConnectorFabricModMetadata metadata,
-            Collection<String> activeMixinConfigs, boolean lowCode) {
+            Collection<String> activeMixinConfigs) {
         String modid = metadata.getId();
 
         Config config = Config.inMemory();
-        config.add("modLoader", lowCode ? "lowcodefml" : "javafml");
+        config.add("modLoader", "javafml");
         config.add("loaderVersion", "[0, )");
         Collection<String> licenses = metadata.getLicense()
                 .stream().map(String::trim).filter(l -> !l.isBlank())
                 .toList();
-        config.add("license", licenses.isEmpty() ? DEFAULT_LICENSE : String.join(", ", metadata.getLicense()));
+        config.add("license", licenses.isEmpty() ? DEFAULT_LICENSE : String.join(", ", licenses));
 
         config.add("properties", Map.of(
                 Constants.METADATA, metadata,

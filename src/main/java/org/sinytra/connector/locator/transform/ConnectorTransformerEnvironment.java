@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import net.fabricmc.api.EnvType;
@@ -62,12 +61,8 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
     private final Collection<IModFile> loadedModFiles;
     private final DependencyConfiguration dependencies;
 
-    public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles) {
+    public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles, Collection<String> knownMods) {
         this.loadedModFiles = loadedModFiles;
-        var knownMods = loadedModFiles.stream()
-                .flatMap(file -> file.getModInfos().stream())
-                .map(mod -> mod.getModId())
-                .collect(Collectors.toSet());
         this.dependencies = new DependencyConfiguration(knownMods,
                 ConnectorConfig.INSTANCE.get().globalModAliases().asMap());
     }
@@ -117,7 +112,7 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     @Override
     public LoaderModMetadata wrapModMetadata(LoaderModMetadata metadata) {
-        return new ConnectorFabricModMetadata(metadata);
+        return new ConnectorFabricModMetadata(metadata, this.dependencies);
     }
 
     @Override

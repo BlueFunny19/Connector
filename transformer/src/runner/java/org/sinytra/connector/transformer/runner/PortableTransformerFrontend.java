@@ -95,11 +95,10 @@ public final class PortableTransformerFrontend {
                 continue;
             }
 
-            var jar = sources.contains(path)
-                    ? transformer.cacheTransformableJar(path.toFile())
-                    : transformer.cacheNestedJar(path);
+            var jar = transformer.cacheTransformableJar(path, !sources.contains(path), null);
             candidates.add(jar);
-            queued.addAll(NestedJars.extractDeclared(jar, tempDir));
+            var entries = jar.modPath().metadata().modMetadata().getJars();
+            queued.addAll(NestedJars.extractDeclared(path, entries, tempDir).values());
         }
         return candidates;
     }

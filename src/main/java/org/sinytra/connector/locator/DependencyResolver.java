@@ -5,7 +5,12 @@ import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 import java.lang.module.ModuleDescriptor;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -13,7 +18,6 @@ import java.util.stream.Stream;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
-import com.google.common.collect.Multimap;
 import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.SecureJar;
 import net.fabricmc.api.EnvType;
@@ -21,13 +25,16 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.api.metadata.ModMetadata;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FMLModMetadata;
 import net.fabricmc.loader.impl.discovery.BuiltinMetadataWrapper;
 import net.fabricmc.loader.impl.discovery.ModCandidateImpl;
 import net.fabricmc.loader.impl.discovery.ModResolutionException;
 import net.fabricmc.loader.impl.discovery.ModResolver;
 import net.fabricmc.loader.impl.game.GameProvider;
-import net.fabricmc.loader.impl.metadata.*;
+import net.fabricmc.loader.impl.metadata.BuiltinModMetadata;
+import net.fabricmc.loader.impl.metadata.DependencyOverrides;
+import net.fabricmc.loader.impl.metadata.VersionOverrides;
 import net.fabricmc.loader.impl.util.version.VersionParser;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -37,7 +44,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforgespi.locating.IModFile;
 
 import org.sinytra.connector.ConnectorEarlyLoader;
-import org.sinytra.connector.transformer.jar.JarTransformer;
+import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
 
 public final class DependencyResolver {
     private static final String MIXINEXTRAS_MODID = "mixinextras";
@@ -47,14 +54,10 @@ public final class DependencyResolver {
             .memoize(() -> loadConfigFile("fabric_loader_dependencies.json",
                     () -> new DependencyOverrides(FMLPaths.CONFIGDIR.get())));
 
-    public static List<JarTransformer.TransformableJar> resolveDependencies(
-            Collection<JarTransformer.TransformableJar> keys,
-            Multimap<JarTransformer.TransformableJar, JarTransformer.TransformableJar> jars,
-            Collection<IModFile> loadedMods) {
-        BiMap<JarTransformer.TransformableJar, ModCandidateImpl> jarToCandidate = HashBiMap.create();
-        // Fabric candidates
-        List<ModCandidateImpl> candidates = createCandidatesRecursive(keys, keys, jars, jarToCandidate);
-        // Forge dependencies
+    static List<TransformableJar> resolveDependencies(Map<String, TransformableJar> jars,
+            Map<String, ModOrigin> origins, Collection<IModFile> loadedMods) {
+        var candidates = createCandidates(jars, origins);
+
         Stream<ModCandidateImpl> forgeCandidates = loadedMods.stream()
                 .flatMap(modFile -> modFile.getModFileInfo() != null ? modFile.getModInfos().stream() : Stream.empty())
                 .map(modInfo -> ModCandidateImpl.createPlain(List.of(modInfo.getOwningFile().getFile().getFilePath()),
@@ -62,15 +65,16 @@ public final class DependencyResolver {
         Stream<ModCandidateImpl> builtinCandidates = Stream
                 .of(createJavaMod(), createFabricLoaderMod(), createMixinExtrasMod(loadedMods))
                 .filter(Objects::nonNull);
-        // Merge
-        List<ModCandidateImpl> allCandidates = Stream.of(candidates.stream(), forgeCandidates, builtinCandidates)
+
+        List<ModCandidateImpl> allCandidates = Stream
+                .of(candidates.values().stream(), forgeCandidates, builtinCandidates)
                 .flatMap(Function.identity()).toList();
 
         EnvType envType = FabricLoader.getInstance().getEnvironmentType();
         try {
             List<ModCandidateImpl> resolved = ModResolver.resolve(allCandidates, envType, Map.of());
-            List<JarTransformer.TransformableJar> candidateJars = resolved.stream()
-                    .map(jarToCandidate.inverse()::get)
+            List<TransformableJar> candidateJars = resolved.stream()
+                    .map(candidates.inverse()::get)
                     .filter(Objects::nonNull)
                     .filter(jar -> jar.modPath().metadata().modMetadata().loadsInEnvironment(envType))
                     .toList();
@@ -82,32 +86,35 @@ public final class DependencyResolver {
         }
     }
 
-    private static List<ModCandidateImpl> createCandidatesRecursive(
-            Collection<JarTransformer.TransformableJar> candidateJars,
-            Collection<JarTransformer.TransformableJar> jarsToLoad,
-            Multimap<JarTransformer.TransformableJar, JarTransformer.TransformableJar> parentsToChildren,
-            Map<JarTransformer.TransformableJar, ModCandidateImpl> jarToCandidate) {
-        List<ModCandidateImpl> candidates = new ArrayList<>();
-        for (JarTransformer.TransformableJar candidateJar : candidateJars) {
-            if (jarsToLoad.contains(candidateJar)) {
-                ModCandidateImpl candidate = jarToCandidate.computeIfAbsent(candidateJar, j -> {
-                    Collection<JarTransformer.TransformableJar> children = parentsToChildren.containsKey(candidateJar)
-                            ? parentsToChildren.get(candidateJar)
-                            : List.of();
-                    List<ModCandidateImpl> childCandidates = createCandidatesRecursive(children, jarsToLoad,
-                            parentsToChildren, jarToCandidate);
-                    List<Path> paths = parentsToChildren.containsValue(candidateJar)
-                            ? null
-                            : List.of(candidateJar.modPath().path());
+    private static BiMap<TransformableJar, ModCandidateImpl> createCandidates(Map<String, TransformableJar> jars,
+            Map<String, ModOrigin> origins) {
+        BiMap<TransformableJar, ModCandidateImpl> candidates = HashBiMap.create();
+        for (var entry : jars.entrySet()) {
+            var jar = entry.getValue();
+            var origin = origins.get(entry.getKey());
+            var metadata = jar.modPath().metadata().modMetadata();
+            var path = jar.input().toPath();
+            var children = new ArrayList<ModCandidateImpl>();
 
-                    ModCandidateImpl parent = ModCandidateImpl.createPlain(paths,
-                            candidateJar.modPath().metadata().modMetadata(), false, childCandidates);
-                    for (ModCandidateImpl childCandidate : childCandidates) {
-                        childCandidate.addParent(parent);
-                    }
-                    return parent;
-                });
-                candidates.add(candidate);
+            if (origin.getKind() == ModOrigin.Kind.NESTED && jars.containsKey(origin.getParentModId())) {
+                candidates.put(jar,
+                        ModCandidateImpl.createNested(origin.getParentSubLocation(), path, metadata, children));
+            } else {
+                candidates.put(jar, ModCandidateImpl.createPlain(List.of(path), metadata, false, children));
+            }
+        }
+
+        // A later mod can provide a newer copy of a child. Link only the selected copies.
+        for (var entry : jars.entrySet()) {
+            var origin = origins.get(entry.getKey());
+            if (origin.getKind() != ModOrigin.Kind.NESTED) {
+                continue;
+            }
+
+            var parent = candidates.get(jars.get(origin.getParentModId()));
+            var child = candidates.get(entry.getValue());
+            if (parent != null && child.addParent(parent)) {
+                parent.getNestedMods().add(child);
             }
         }
         return candidates;
