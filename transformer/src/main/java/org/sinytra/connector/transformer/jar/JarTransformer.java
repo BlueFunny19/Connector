@@ -20,9 +20,6 @@ import java.util.concurrent.TimeUnit;
 
 import com.google.common.base.Stopwatch;
 import com.mojang.logging.LogUtils;
-import cpw.mods.jarhandling.JarContents;
-import cpw.mods.jarhandling.JarContentsBuilder;
-import cpw.mods.jarhandling.JarMetadata;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.util.SystemProperties;
 import org.jetbrains.annotations.Nullable;
@@ -89,8 +86,7 @@ public final class JarTransformer {
         FabricModPath modPath = new FabricModPath(output, metadata);
         TransformerUtil.CacheFile cacheFile = TransformerUtil.getCached(input.toPath(), output,
                 this.plugins.cacheVersion());
-        String moduleName = getModuleName(input.toPath());
-        return new TransformableJar(input, modPath, cacheFile, moduleName);
+        return new TransformableJar(input, modPath, cacheFile);
     }
 
     private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> paths, List<Path> libs) {
@@ -177,25 +173,13 @@ public final class JarTransformer {
         }
     }
 
-    @Nullable
-    private static String getModuleName(Path path) {
-        try (JarContents contents = new JarContentsBuilder().paths(path).build()) {
-            JarMetadata metadata = JarMetadata.from(contents);
-            return metadata.descriptor().name();
-        } catch (IOException e) {
-            LOGGER.error("Error reading jar contents from {}", path, e);
-            return null;
-        }
-    }
-
     public record FabricModPath(Path path, FabricModFileMetadata metadata) {
     }
 
     public record TransformedFabricModPath(Path input, FabricModPath output, @Nullable AuditTrail auditTrail) {
     }
 
-    public record TransformableJar(File input, FabricModPath modPath, TransformerUtil.CacheFile cacheFile,
-            String moduleName) {
+    public record TransformableJar(File input, FabricModPath modPath, TransformerUtil.CacheFile cacheFile) {
         @Nullable
         AuditTrail transform(JarTransformInstance instance) throws IOException {
             Files.deleteIfExists(this.modPath.path());

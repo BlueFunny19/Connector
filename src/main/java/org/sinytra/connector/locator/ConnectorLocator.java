@@ -16,7 +16,9 @@ import java.util.stream.Collectors;
 
 import com.google.common.collect.ImmutableMultimap;
 import com.mojang.logging.LogUtils;
+import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
+import cpw.mods.jarhandling.JarMetadata;
 import cpw.mods.jarhandling.SecureJar;
 import cpw.mods.modlauncher.Launcher;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
@@ -151,10 +153,7 @@ public class ConnectorLocator implements IDependencyLocator {
         for (var candidate : candidates) {
             var source = candidate.source();
             var jar = transformer.cacheTransformableJar(source.path(), source.nested(), candidate.metadata());
-            if (jar.modPath().metadata().generated() && bootModules.contains(jar.moduleName())) {
-                continue;
-            }
-            if (preferInstalledLibrary(jar, files, superseded, pluginLibraries)) {
+            if (preferInstalledLibrary(jar, files, bootModules, superseded, pluginLibraries)) {
                 continue;
             }
 
@@ -245,13 +244,27 @@ public class ConnectorLocator implements IDependencyLocator {
     }
 
     private static boolean preferInstalledLibrary(TransformableJar jar, List<IModFile> files,
-            Set<IModFile> superseded, Set<Path> pluginLibraries) {
+            Set<String> bootModules, Set<IModFile> superseded, Set<Path> pluginLibraries) throws IOException {
         var metadata = jar.modPath().metadata();
         var mod = metadata.modMetadata();
+        String moduleName;
+        if (metadata.generated()) {
+            // Only Java libraries keep their module identity. Reading a full descriptor from
+            // a Fabric mod can fail on packages that will be removed during transformation.
+            try (var contents = JarContents.of(jar.input().toPath())) {
+                moduleName = JarMetadata.from(contents).name();
+            }
+            if (bootModules.contains(moduleName)) {
+                return true;
+            }
+        } else {
+            moduleName = mod.getId();
+        }
+
         List<IModFile> matches = files.stream()
                 .filter(file -> file.getModInfos().isEmpty())
                 .filter(file -> file.getSecureJar().name().equals(mod.getId())
-                        || metadata.generated() && file.getSecureJar().name().equals(jar.moduleName()))
+                        || file.getSecureJar().name().equals(moduleName))
                 .toList();
         if (matches.isEmpty()) {
             return false;
