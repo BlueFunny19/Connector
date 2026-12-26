@@ -71,6 +71,15 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
     }
 
     @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void stripsClientOnlyMixinMembers(GameTestHelper helper) {
+        for (var method : ItemStack.class.getDeclaredMethods()) {
+            helper.assertFalse(method.getName().endsWith("connector$clientLevel"),
+                    "Client method leaked onto the server");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
     public static void redirectedItemUse(GameTestHelper helper) {
         var player = helper.makeMockPlayer(GameType.CREATIVE);
         var stack = new ItemStack(Items.STICK);

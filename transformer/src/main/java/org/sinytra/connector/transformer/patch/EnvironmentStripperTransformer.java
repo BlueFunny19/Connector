@@ -11,15 +11,18 @@ import net.fabricmc.api.EnvironmentInterfaces;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
-import org.sinytra.adapter.api.ClassPatchContext;
-import org.sinytra.adapter.api.ClassTransformer;
 import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.adapter.model.ann.AnnotationHandle;
 import org.sinytra.adapter.model.ann.AnnotationValueHandle;
 
-public class EnvironmentStripperTransformer implements ClassTransformer {
+public final class EnvironmentStripperTransformer {
     private static final String ENVIRONMENT_ANNOTATION = Type.getDescriptor(Environment.class);
     private static final String ENVIRONMENT_INTERFACE_DESCRIPTOR = Type.getDescriptor(EnvironmentInterface.class);
     private static final String ENVIRONMENT_INTERFACES_DESCRIPTOR = Type.getDescriptor(EnvironmentInterfaces.class);
@@ -31,8 +34,7 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
         this.envType = envType;
     }
 
-    @Override
-    public PatchResult apply(ClassNode classNode, ClassPatchContext context) {
+    public PatchResult process(ClassNode classNode) {
         boolean applied = stripEnvironmentInterface(classNode.interfaces, classNode.invisibleAnnotations);
 
         List<MethodNode> removeMethods = new ArrayList<>();

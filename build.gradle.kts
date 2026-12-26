@@ -286,7 +286,7 @@ tasks {
             // A loader failure can terminate the game with exit code zero before any test runs.
             val log = gameTestDirectory.get().file("logs/latest.log").asFile
             val output = log.readText()
-            val expected = 4
+            val expected = 5
             check("Running test batch 'connector:0' ($expected tests)" in output &&
                     "All $expected required tests passed" in output) {
                 "Expected $expected Connector game tests to pass. See $log"

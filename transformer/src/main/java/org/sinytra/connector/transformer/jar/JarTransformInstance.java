@@ -122,8 +122,9 @@ public class JarTransformInstance {
 
         String jarMapping = metadata.manifestAttributes().getValue(FABRIC_MAPPING_NAMESPACE);
         if (jarMapping != null && !jarMapping.equals(JarTransformer.SOURCE_NAMESPACE)) {
-            LOGGER.error("Found transformable jar with unsupported mapping {}, currently only {} is supported",
-                    jarMapping, JarTransformer.SOURCE_NAMESPACE);
+            // Cross-version libraries can declare a namespace even when they never reference the game.
+            LOGGER.warn("{} declares {} mappings. Only {} game references can be remapped on this version.",
+                    input.getName(), jarMapping, JarTransformer.SOURCE_NAMESPACE);
         }
 
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();

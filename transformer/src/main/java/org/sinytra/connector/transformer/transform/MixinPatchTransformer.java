@@ -31,7 +31,6 @@ import org.slf4j.Logger;
 
 import net.neoforged.art.api.Transformer;
 
-import org.sinytra.adapter.api.ClassTransformer;
 import org.sinytra.adapter.api.DynamicPatches;
 import org.sinytra.adapter.api.MethodPatch;
 import org.sinytra.adapter.api.PatchEnvironment;
@@ -52,9 +51,9 @@ public class MixinPatchTransformer implements Transformer {
     @Nullable
     private final Collection<String> transformMixinClasses;
 
-    // Applied to all classes including non-mixins
-    private final List<ClassTransformer> classTransforms;
-    // Applied to mixins only
+    @Nullable
+    private final EnvironmentStripperTransformer environmentStripper;
+    private final FieldTypeUsageTransformer fieldTypes = new FieldTypeUsageTransformer();
     private final Patcher patcher;
 
     public MixinPatchTransformer(TransformerEnvironment runtimeEnvironment, PatchEnvironment environment,
@@ -62,10 +61,9 @@ public class MixinPatchTransformer implements Transformer {
         this.environment = environment;
         this.transformMixinClasses = transformMixinClasses;
 
-        this.classTransforms = Boolean.getBoolean(SystemProperties.DISABLE_ENVIRONMENT_STRIP)
-                ? List.of(new FieldTypeUsageTransformer())
-                : List.of(new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType()),
-                        new FieldTypeUsageTransformer());
+        this.environmentStripper = Boolean.getBoolean(SystemProperties.DISABLE_ENVIRONMENT_STRIP)
+                ? null
+                : new EnvironmentStripperTransformer(runtimeEnvironment.getEnvType());
 
         this.patcher = Patcher.builder(this.environment)
                 .classTransformers(DynamicPatches.CLASS_PATCHES)
@@ -175,28 +173,27 @@ public class MixinPatchTransformer implements Transformer {
 
     @Override
     public ClassEntry process(ClassEntry entry) {
-        PatchResult patchResult = PatchResult.PASS;
-
         String className = entry.getClassName();
         ClassReader reader = new ClassReader(entry.getData());
         ClassNode node = new ClassNode();
         reader.accept(node, 0);
 
+        // Mixin resolves method owners during preprocessing. Remove opposite-side methods first
+        // so a server never tries to resolve client-only references in a common mixin.
+        PatchResult patchResult = this.environmentStripper == null
+                ? PatchResult.PASS
+                : this.environmentStripper.process(node);
+
         // Some mods generate their mixin configs at runtime, therefore we must scan all classes
         // regardless of whether they're listed in present config files (see Andromeda)
         if (isMixinClass(node)
                 && (this.transformMixinClasses == null || this.transformMixinClasses.contains(className))) {
-            PatchResult txResult = this.patcher.process(node);
-            patchResult = patchResult.or(txResult);
+            patchResult = patchResult.or(this.patcher.process(node));
         } else {
-            for (ClassTransformer transform : this.classTransforms) {
-                patchResult = patchResult
-                        .or(transform.apply(node, new PatchContextImpl(node, null, List.of(), this.environment)));
-            }
+            var context = new PatchContextImpl(node, null, List.of(), this.environment);
+            patchResult = patchResult.or(this.fieldTypes.apply(node, context));
         }
 
-        // TODO if a mixin method is extracted, roll back the status from compute frames to apply,
-        // Alternatively, change the order of patches so that extractmixin comes first
         if (patchResult != PatchResult.PASS) {
             ClassWriter writer = new InheritingClassWriter(
                     ClassWriter.COMPUTE_MAXS
