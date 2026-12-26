@@ -39,8 +39,23 @@ val mod: SourceSet by sourceSets.creating
 val gameTest: SourceSet by sourceSets.creating
 val shade: Configuration by configurations.creating
 
+val fabricTestChild by tasks.registering(Jar::class) {
+    from("src/gameTest/fixtures/fabric")
+    archiveFileName.set("fabric-child.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
+}
+
+val nativeTestChild by tasks.registering(Jar::class) {
+    from("src/gameTest/fixtures/neoforge")
+    archiveFileName.set("native-child.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
+}
+
 val gameTestJar by tasks.registering(Jar::class) {
     from(gameTest.output)
+    into("META-INF/jars") {
+        from(fabricTestChild, nativeTestChild)
+    }
     archiveClassifier.set("gametest")
     destinationDirectory.set(layout.buildDirectory.dir("test-mods"))
 }
@@ -282,7 +297,7 @@ tasks {
             // A loader failure can terminate the game with exit code zero before any test runs.
             val log = gameTestDirectory.get().file("logs/latest.log").asFile
             val output = log.readText()
-            val expected = 7
+            val expected = 9
             check("Running test batch 'connector:0' ($expected tests)" in output &&
                     "All $expected required tests passed" in output) {
                 "Expected $expected Connector game tests to pass. See $log"

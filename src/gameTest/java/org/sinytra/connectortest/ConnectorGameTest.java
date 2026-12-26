@@ -4,6 +4,7 @@ import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 
 import net.minecraft.core.BlockPos;
@@ -76,6 +77,35 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(loader.getEntrypointContainers("main", ModInitializer.class).stream()
                 .filter(entry -> entry.getProvider() == mod)
                 .count() == 1, "Repeated setup duplicated the Fabric entrypoint");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void nestedOrigins(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        var parent = loader.getModContainer("connector_test").orElseThrow();
+        var child = loader.getModContainer("connector-test-child").orElseThrow();
+
+        helper.assertTrue(parent.getOrigin().getKind() == ModOrigin.Kind.PATH, "Wrong root origin");
+        helper.assertTrue(parent.getContainedMods().contains(child), "Missing Fabric child");
+        helper.assertTrue(child.getContainingMod().orElseThrow() == parent, "Incorrect Fabric parent");
+        helper.assertTrue(child.getOrigin().getParentSubLocation().equals("META-INF/jars/fabric-child.jar"),
+                "Lost the original nested jar location");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void nativeProviders(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        var parent = loader.getModContainer("connector_test").orElseThrow();
+        var child = loader.getModContainer("connector_test_native").orElseThrow();
+
+        helper.assertTrue(loader.getModContainer("native-provider").orElseThrow() == child, "Lost fabric:provides");
+        helper.assertTrue(loader.getModContainer("legacy-provider").orElseThrow() == child, "Lost legacy provides");
+        helper.assertTrue(parent.getContainedMods().contains(child), "Missing native child");
+        helper.assertTrue(child.getContainingMod().orElseThrow() == parent, "Incorrect native parent");
+        helper.assertTrue(child.getOrigin().getParentSubLocation().equals("META-INF/jars/native-child.jar"),
+                "Lost the native jar location");
         helper.succeed();
     }
 

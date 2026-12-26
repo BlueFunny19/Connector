@@ -9,7 +9,13 @@
     "server": ["org.sinytra.connectortest.ConnectorGameTest"]
   },
   "mixins": ["connector-test.mixins.json"],
+  "jars": [
+    {"file": "META-INF/jars/fabric-child.jar"},
+    {"file": "META-INF/jars/native-child.jar"}
+  ],
   "depends": {
+    "connector-test-child": "1.0.0",
+    "native-provider": ">=1.2.0",
     "fabricloader": ">=0.19.5",
     "fabric-api": ">=0.116.99+1.21.1",
     "minecraft": "1.21.1"
