@@ -31,7 +31,7 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         serverCalls++;
     }
 
-    @GameTest(template = "bastion/mobs/empty")
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
     public static void fabricEntrypoints(GameTestHelper helper) {
         helper.assertTrue(commonCalls == 1, "Expected exactly one Fabric main entrypoint call");
         helper.assertTrue(serverCalls == 1, "Expected exactly one dedicated server entrypoint call");
@@ -39,7 +39,7 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.succeed();
     }
 
-    @GameTest(template = "bastion/mobs/empty")
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
     public static void intermediaryMapping(GameTestHelper helper) {
         var loader = FabricLoader.getInstance();
         helper.assertTrue(loader.isModLoaded("connector_test"), "Fabric did not register the test mod");

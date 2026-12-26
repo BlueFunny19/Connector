@@ -23,16 +23,25 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build and test
-        run: ./gradlew clean build runGameTestServer --stacktrace
+        run: ./gradlew clean build runGameTestServer publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
 
       - name: Verify Fabric game tests ran
-        run: grep -E 'All [1-9][0-9]* required tests passed' build/gametest/logs/latest.log
+        run: |
+          grep -F "Running test batch 'connector:0' (2 tests)" build/gametest/logs/latest.log
+          grep -F "All 2 required tests passed" build/gametest/logs/latest.log
 
       - name: Upload Connector
         uses: actions/upload-artifact@v4
         with:
-          name: connector-neoforge-1.21.1
+          name: Nightly mod jar
           path: build/libs/*-full.jar
+          if-no-files-found: error
+
+      - name: Upload Maven artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Maven Local
+          path: ${{ runner.temp }}/maven
           if-no-files-found: error
 
       - name: Upload test reports

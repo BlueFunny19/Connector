@@ -1,5 +1,6 @@
 package org.sinytra.connector;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -8,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,19 +53,7 @@ class DistributionTest {
     @Test
     void gameModuleContainsEveryConfiguredMixin() throws IOException {
         try (var jar = new JarFile(DISTRIBUTION)) {
-            var metadata = readJson(jar, "META-INF/jarjar/metadata.json");
-            String modPath = null;
-            for (var element : metadata.getAsJsonArray("jars")) {
-                var dependency = element.getAsJsonObject();
-                String path = dependency.get("path").getAsString();
-                assertNotNull(jar.getEntry(path), path);
-
-                if (dependency.getAsJsonObject("identifier").get("artifact").getAsString().equals("connector-mod")) {
-                    modPath = path;
-                }
-            }
-            assertNotNull(modPath, "Missing embedded connector-mod");
-
+            String modPath = findGameModule(jar);
             Set<String> entries = new HashSet<>();
             JsonObject config = null;
             try (var mod = new JarInputStream(jar.getInputStream(jar.getEntry(modPath)))) {
@@ -91,6 +81,23 @@ class DistributionTest {
             }
             assertFalse(declared.isEmpty());
         }
+    }
+
+    private static String findGameModule(JarFile jar) throws IOException {
+        var metadata = readJson(jar, "META-INF/jarjar/metadata.json");
+        var paths = new HashMap<String, String>();
+        for (var element : metadata.getAsJsonArray("jars")) {
+            var dependency = element.getAsJsonObject();
+            var id = dependency.getAsJsonObject("identifier");
+            String coordinate = id.get("group").getAsString() + ":" + id.get("artifact").getAsString();
+            String path = dependency.get("path").getAsString();
+
+            assertNotNull(jar.getEntry(path), path);
+            assertNull(paths.put(coordinate, path), "Duplicate embedded dependency " + coordinate);
+        }
+
+        assertEquals(Set.of("org.sinytra:connector-mod", "org.sinytra.adapter:runtime"), paths.keySet());
+        return paths.get("org.sinytra:connector-mod");
     }
 
     private static JsonObject readJson(JarFile jar, String path) throws IOException {

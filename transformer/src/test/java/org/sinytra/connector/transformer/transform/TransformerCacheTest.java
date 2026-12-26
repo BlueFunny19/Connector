@@ -3,6 +3,7 @@ package org.sinytra.connector.transformer.transform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,12 +17,13 @@ class TransformerCacheTest {
     Path directory;
 
     @Test
-    void onlyReusesCompleteOutputForTheSameInputAndVersion() throws IOException {
+    void reusesExistingOutputOnlyForTheSameInputAndVersion() throws IOException {
         Path input = Files.writeString(directory.resolve("input.jar"), "first");
         Path output = directory.resolve("output.jar");
         TransformerUtil.cache(input, output, () -> Files.copy(input, output), "client");
 
         assertTrue(TransformerUtil.getCached(input, output, "client").isUpToDate());
+        TransformerUtil.cache(input, output, () -> fail("Unexpected cache miss"), "client");
         assertFalse(TransformerUtil.getCached(input, output, "server").isUpToDate());
 
         TransformerUtil.cache(input, output, () -> Files.copy(input, output), "server");

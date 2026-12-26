@@ -96,9 +96,6 @@ publishing {
 
             from(components["java"])
         }
-        create<MavenPublication>("shadow") {
-            from(components["shadow"])
-        }
     }
 
     repositories {
