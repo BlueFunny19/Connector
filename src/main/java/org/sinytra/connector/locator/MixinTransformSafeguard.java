@@ -29,24 +29,24 @@ public final class MixinTransformSafeguard {
 
         StartupNotificationManager.addModMessage("INCOMPATIBLE FABRIC MOD FOUND");
         StringBuilder builder = new StringBuilder();
+        builder.append("Found §e").append(failing.size())
+                .append(failing.size() == 1 ? " incompatible Fabric mod" : " incompatible Fabric mods")
+                .append("§r. Update or remove the following mods before restarting.\n\n")
+                .append("§7To proceed at the risk of a crash, set \"enableMixinSafeguard\" to false ")
+                .append("in config/connector.json.§r\n\n");
 
-        String msg = "Found §e" + failing.size() + " incompatible Fabric " + (failing.size() > 1 ? "mods" : "mod")
-                + "§r. Details are provided below.\n\n" +
-                "With the current configuration, Connector §ccannot guarantee§r a stable environment. Should you still want to proceed, please restart the game.\n\n"
-                +
-                "§7This one-time safety check can be disabled in Connector's config file under \"enableMixinSafeguard\".§r";
-        builder.append(msg).append("\n\n");
-
-        failing.forEach(p -> {
-            builder.append("Mod file §e").append(p.input().getFileName().toString()).append("§r has failing mixins:\n");
-            for (AuditTrail.Candidate failed : p.auditTrail().getFailingMixins()) {
-                String[] parts = failed.classNode().name.split("/");
-                builder.append("- §c").append(parts[parts.length - 1]).append("§7#§3").append(failed.methodNode().name)
+        for (var mod : failing) {
+            builder.append("Mod file §e").append(mod.input().getFileName()).append("§r has failing mixins:\n");
+            for (AuditTrail.Candidate failed : mod.auditTrail().getFailingMixins()) {
+                String className = failed.classNode().name;
+                builder.append("- §c").append(className.substring(className.lastIndexOf('/') + 1))
+                        .append("§7#§3").append(failed.methodNode().name)
                         .append("§r\n");
             }
             builder.append("\n");
-        });
+        }
 
-        throw new PriorityModLoadingException(ModLoadingIssue.error(builder.toString()));
+        // File names may contain braces or apostrophes. Keep them out of the translation pattern.
+        throw new PriorityModLoadingException(ModLoadingIssue.error("{0}", builder.toString()));
     }
 }
