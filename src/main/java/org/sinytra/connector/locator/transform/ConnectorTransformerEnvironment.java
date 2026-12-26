@@ -8,8 +8,10 @@ import java.lang.invoke.VarHandle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
@@ -60,6 +62,7 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     private final Collection<IModFile> loadedModFiles;
     private final DependencyConfiguration dependencies;
+    private final Set<Path> outputs = new HashSet<>();
 
     public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles, Collection<String> knownMods) {
         this.loadedModFiles = loadedModFiles;
@@ -123,7 +126,15 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
     @Override
     public Path createCachedJarPath(String name) throws IOException {
         Files.createDirectories(ConnectorUtil.CONNECTOR_FOLDER);
-        return ConnectorUtil.CONNECTOR_FOLDER.resolve(name + MAPPED_SUFFIX + ".jar");
+        // Additional mod directories can contain different jars with the same filename.
+        // Reserve destinations during discovery, before the worker threads start writing.
+        Path output = ConnectorUtil.CONNECTOR_FOLDER.resolve(name + MAPPED_SUFFIX + ".jar");
+        int index = 1;
+        while (!outputs.add(output)) {
+            index++;
+            output = ConnectorUtil.CONNECTOR_FOLDER.resolve(name + "-" + index + MAPPED_SUFFIX + ".jar");
+        }
+        return output;
     }
 
     @Override
