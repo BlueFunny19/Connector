@@ -9,7 +9,7 @@ import org.objectweb.asm.tree.ClassNode;
 
 import net.neoforged.art.api.ClassProvider;
 
-import org.sinytra.adapter.util.provider.ClassLookup;
+import org.sinytra.adapter.api.ClassLookup;
 
 public class SimpleClassLookup implements ClassLookup {
     private final ClassProvider upstream;

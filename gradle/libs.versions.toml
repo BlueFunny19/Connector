@@ -4,7 +4,7 @@ neoforge = "21.1.268"
 parchment-mappings = "2024.11.17"
 parchment-mc = "1.21.1"
 
-adapter-core = "2.0.43+1.21.1"
+adapter-core = "2.0.123+26.1.2"
 adapter-runtime = "1.0.0+1.21.1"
 classtweaker = "0.3.0"
 auto-renaming-tool = "2.0.23-bf.1"

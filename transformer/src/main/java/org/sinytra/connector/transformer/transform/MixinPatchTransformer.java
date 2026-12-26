@@ -22,15 +22,15 @@ import org.slf4j.Logger;
 
 import net.neoforged.art.api.Transformer;
 
-import org.sinytra.adapter.env.ctx.MixinClassGenerator;
-import org.sinytra.adapter.env.ctx.PatchContext;
-import org.sinytra.adapter.env.ctx.PatchEnvironment;
-import org.sinytra.adapter.env.ctx.PatchResult;
-import org.sinytra.adapter.env.util.MixinAnnotations;
-import org.sinytra.adapter.patch.DynamicPatches;
-import org.sinytra.adapter.patch.Patcher;
-import org.sinytra.adapter.transform.ClassTransformer;
-import org.sinytra.adapter.transform.patch.MethodPatch;
+import org.sinytra.adapter.api.ClassTransformer;
+import org.sinytra.adapter.api.DynamicPatches;
+import org.sinytra.adapter.api.MethodPatch;
+import org.sinytra.adapter.api.MixinClassGenerator;
+import org.sinytra.adapter.api.PatchEnvironment;
+import org.sinytra.adapter.api.PatchResult;
+import org.sinytra.adapter.api.Patcher;
+import org.sinytra.adapter.model.constant.MixinAnnotations;
+import org.sinytra.adapter.pipeline.ctx.PatchContextImpl;
 import org.sinytra.adapter.types.FieldTypeUsageTransformer;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.patch.EnvironmentStripperTransformer;
@@ -177,7 +177,7 @@ public class MixinPatchTransformer implements Transformer {
         } else {
             for (ClassTransformer transform : this.classTransforms) {
                 patchResult = patchResult
-                        .or(transform.apply(node, null, PatchContext.create(node, List.of(), this.environment)));
+                        .or(transform.apply(node, new PatchContextImpl(node, null, List.of(), this.environment)));
             }
         }
 

@@ -8,13 +8,14 @@ import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.analysis.Analyzer;
+import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
 
 import net.neoforged.srgutils.IMappingFile;
 
-import org.sinytra.adapter.analysis.method.MethodAnalyzer;
-import org.sinytra.adapter.env.ctx.PatchResult;
+import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.connector.transformer.jar.IntermediateMapping;
 
 public class ReflectionRenamingTransformer implements ClassNodeTransformer.ClassProcessor {
@@ -32,7 +33,11 @@ public class ReflectionRenamingTransformer implements ClassNodeTransformer.Class
         for (MethodNode method : node.methods) {
             ReflectionRemapperInterpreter interpreter = new ReflectionRemapperInterpreter(Opcodes.ASM9,
                     this.mappingFile, this.flatMappings);
-            MethodAnalyzer.analyzeInterpretMethod(method, interpreter);
+            try {
+                new Analyzer<>(interpreter).analyze(node.name, method);
+            } catch (AnalyzerException e) {
+                throw new IllegalStateException("Cannot analyze " + node.name + "." + method.name + method.desc, e);
+            }
             applied |= interpreter.remapApplied();
         }
         return applied ? PatchResult.APPLY : PatchResult.PASS;

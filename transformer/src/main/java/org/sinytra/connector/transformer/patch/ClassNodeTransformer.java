@@ -8,7 +8,7 @@ import org.objectweb.asm.tree.ClassNode;
 
 import net.neoforged.art.api.Transformer;
 
-import org.sinytra.adapter.env.ctx.PatchResult;
+import org.sinytra.adapter.api.PatchResult;
 
 public class ClassNodeTransformer implements Transformer {
     private final List<ClassProcessor> processors;

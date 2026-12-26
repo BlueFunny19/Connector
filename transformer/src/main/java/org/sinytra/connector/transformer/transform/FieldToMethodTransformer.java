@@ -21,7 +21,7 @@ import org.slf4j.Logger;
 import net.neoforged.art.api.Transformer;
 import net.neoforged.srgutils.IMappingFile;
 
-import org.sinytra.adapter.env.ctx.PatchResult;
+import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.connector.transformer.patch.ClassNodeTransformer;
 
 public class FieldToMethodTransformer implements ClassNodeTransformer.ClassProcessor {

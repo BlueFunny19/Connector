@@ -1,25 +1,26 @@
 package org.sinytra.connector.transformer.patch;
 
+import static org.sinytra.adapter.util.AdapterUtil.MIXINPATCH;
+
 import com.mojang.logging.LogUtils;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.sinytra.adapter.env.ctx.MixinContext;
-import org.sinytra.adapter.env.ctx.PatchResult;
-import org.sinytra.adapter.env.util.MixinAnnotations;
-import org.sinytra.adapter.patch.config.Configuration;
-import org.sinytra.adapter.transform.MethodTransformer;
 import org.slf4j.Logger;
 
-import static org.sinytra.adapter.util.AdapterUtil.MIXINPATCH;
+import org.sinytra.adapter.api.MethodPatchContext;
+import org.sinytra.adapter.api.MethodTransformer;
+import org.sinytra.adapter.api.PatchResult;
+import org.sinytra.adapter.model.constant.MixinAnnotations;
 
 public record AccessorToInvokerTransformer(String value) implements MethodTransformer {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     @Override
-    public PatchResult apply(MixinContext context, Configuration config) {
-        if (!context.methodAnnotation().matchesDesc(MixinAnnotations.ACCESSOR))
+    public PatchResult apply(MethodPatchContext context) {
+        if (!context.injectorAnnotation().desc.equals(MixinAnnotations.ACCESSOR)) {
             return PatchResult.PASS;
+        }
 
         ClassNode classNode = context.classNode();
         MethodNode methodNode = context.methodNode();
@@ -27,9 +28,10 @@ public record AccessorToInvokerTransformer(String value) implements MethodTransf
         visitor.visit("value", this.value);
         visitor.visitEnd();
 
-        methodNode.visibleAnnotations.remove(context.methodAnnotation().unwrap());
+        methodNode.visibleAnnotations.remove(context.injectorAnnotation());
 
-        LOGGER.info(MIXINPATCH, "Redirecting accessor {}.{} to invoke method {}", classNode.name, methodNode.name, this.value);
+        LOGGER.info(MIXINPATCH, "Redirecting accessor {}.{} to invoke method {}", classNode.name, methodNode.name,
+                this.value);
 
         return PatchResult.APPLY;
     }

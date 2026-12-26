@@ -6,6 +6,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -13,6 +14,7 @@ import java.util.stream.Collectors;
 
 import com.google.common.base.Stopwatch;
 import com.mojang.logging.LogUtils;
+import cpw.mods.jarhandling.JarContents;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.MappingResolverImpl;
 import org.jetbrains.annotations.Nullable;
@@ -22,10 +24,11 @@ import net.neoforged.art.api.ClassProvider;
 import net.neoforged.art.api.Renamer;
 import net.neoforged.srgutils.IMappingFile;
 
-import org.sinytra.adapter.env.ctx.AuditTrail;
-import org.sinytra.adapter.env.ctx.PatchEnvironment;
-import org.sinytra.adapter.util.provider.ClassLookup;
-import org.sinytra.adapter.util.provider.MixinClassLookup;
+import org.sinytra.adapter.api.AuditTrail;
+import org.sinytra.adapter.api.ClassLookup;
+import org.sinytra.adapter.api.MixinClassLookup;
+import org.sinytra.adapter.api.PatchEnvironment;
+import org.sinytra.adapter.util.AdapterUtil;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.patch.ClassAnalysingTransformer;
 import org.sinytra.connector.transformer.patch.ClassNodeTransformer;
@@ -43,6 +46,7 @@ public class JarTransformInstance {
     private final MixinAwareEnhancedRemapper enhancedRemapper;
     private final ClassLookup cleanClassLookup;
     private final List<Path> libs;
+    private final Set<String> namespaces;
     private final AuditTrail auditTrail;
     private final TransformerEnvironment environment;
 
@@ -65,7 +69,27 @@ public class JarTransformInstance {
         this.cleanClassLookup = environment.getCleanClassLookup();
         this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment);
         this.libs = libs;
+        this.namespaces = findNamespaces(libs);
         this.auditTrail = AuditTrail.create();
+    }
+
+    private static Set<String> findNamespaces(List<Path> libraries) {
+        Set<String> namespaces = new HashSet<>();
+        for (Path library : libraries) {
+            // FML lists virtual modules alongside real jars. They have no packages on disk.
+            if (Files.notExists(library)) {
+                continue;
+            }
+
+            try (JarContents contents = JarContents.of(library)) {
+                for (String pkg : contents.getPackages()) {
+                    namespaces.add(AdapterUtil.shortenPackage(pkg));
+                }
+            } catch (IOException e) {
+                LOGGER.warn("Cannot read packages in {}", library, e);
+            }
+        }
+        return Set.copyOf(namespaces);
     }
 
     public BytecodeFixerUpperFrontend getBfu() {
@@ -98,7 +122,7 @@ public class JarTransformInstance {
         ConnectorRefmapHolder refmapHolder = new ConnectorRefmapHolder(refmap.merged(), refmap.files());
         int fabricLVTCompatibility = this.environment.getFabricMixinCompatibility(metadata.modMetadata());
         PatchEnvironment environment = PatchEnvironment.create(refmapHolder, this.cleanClassLookup, this.bfu.unwrap(),
-                fabricLVTCompatibility, jarTrail);
+                fabricLVTCompatibility, jarTrail, this.namespaces);
         MixinPatchTransformer patchTransformer = new MixinPatchTransformer(this.environment, environment,
                 accessorRedirectTransformer.getPatches(), metadata.transformMixinClasses());
 

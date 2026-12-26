@@ -15,7 +15,7 @@ import org.spongepowered.asm.service.MixinService;
 
 import net.neoforged.art.api.ClassProvider;
 
-import org.sinytra.adapter.util.provider.ClassLookup;
+import org.sinytra.adapter.api.ClassLookup;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.jar.SimpleClassLookup;
 import org.sinytra.connector.transformer.runner.runtime.MixinServiceProbe;

@@ -1,19 +1,20 @@
 package org.sinytra.connector.transformer.patch;
 
-import org.sinytra.adapter.env.ctx.RefmapHolder;
-import org.sinytra.connector.transformer.transform.MappingAwareReferenceMapper;
-
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+
+import org.sinytra.adapter.api.RefmapHolder;
+import org.sinytra.connector.transformer.transform.MappingAwareReferenceMapper;
 
 public class ConnectorRefmapHolder implements RefmapHolder {
     private final MappingAwareReferenceMapper.SimpleRefmap merged;
     private final Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles;
     private final Set<String> dirtyRefmaps = new HashSet<>();
 
-    public ConnectorRefmapHolder(MappingAwareReferenceMapper.SimpleRefmap merged, Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles) {
+    public ConnectorRefmapHolder(MappingAwareReferenceMapper.SimpleRefmap merged,
+            Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles) {
         this.merged = merged;
         this.refmapFiles = refmapFiles;
     }
@@ -24,11 +25,11 @@ public class ConnectorRefmapHolder implements RefmapHolder {
 
     @Override
     public String remap(String cls, String reference) {
-        String cleanReference = reference.replaceAll(" ", "");
+        String cleanReference = reference.replace(" ", "");
         return Optional.ofNullable(this.merged.mappings.get(cls))
-            .or(() -> Optional.ofNullable(this.merged.mappings.get(cls.replace('.', '/'))))
-            .map(map -> map.get(cleanReference))
-            .orElse(reference);
+                .or(() -> Optional.ofNullable(this.merged.mappings.get(cls.replace('.', '/'))))
+                .map(map -> map.get(cleanReference))
+                .orElse(reference);
     }
 
     @Override

@@ -42,10 +42,10 @@ import net.neoforged.art.api.Transformer;
 import net.neoforged.art.internal.EnhancedRemapper;
 import net.neoforged.srgutils.IMappingFile;
 
-import org.sinytra.adapter.analysis.method.MethodCallAnalyzer;
-import org.sinytra.adapter.analysis.selector.AnnotationHandle;
-import org.sinytra.adapter.analysis.selector.AnnotationValueHandle;
-import org.sinytra.adapter.util.MethodQualifier;
+import org.sinytra.adapter.analysis.flow.DataFlow;
+import org.sinytra.adapter.model.MethodQualifier;
+import org.sinytra.adapter.model.ann.AnnotationHandle;
+import org.sinytra.adapter.model.ann.AnnotationValueHandle;
 import org.sinytra.connector.transformer.jar.IntermediateMapping;
 
 public final class OptimizedRenamingTransformer implements Transformer {
@@ -125,7 +125,7 @@ public final class OptimizedRenamingTransformer implements Transformer {
                 if (insn instanceof MethodInsnNode minsn && minsn.getOpcode() == Opcodes.INVOKEVIRTUAL
                         && minsn.owner.equals(classNode.name) && minsn.name.equals(method.name)
                         && minsn.desc.equals(method.desc)) {
-                    List<AbstractInsnNode> insns = MethodCallAnalyzer.getMethodCallInsns(method, minsn);
+                    List<AbstractInsnNode> insns = DataFlow.of(method).resolveCallOperandProducers(minsn);
                     if (insns != null && !insns.isEmpty() && insns.getFirst() instanceof VarInsnNode varInsn
                             && varInsn.var == 0) {
                         method.instructions.set(minsn, new MethodInsnNode(Opcodes.INVOKESPECIAL, classNode.superName,

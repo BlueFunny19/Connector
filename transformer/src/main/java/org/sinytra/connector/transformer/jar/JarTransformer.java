@@ -32,7 +32,7 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 
 import net.neoforged.art.api.ClassProvider;
 
-import org.sinytra.adapter.env.ctx.AuditTrail;
+import org.sinytra.adapter.api.AuditTrail;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
 import org.sinytra.connector.transformer.transform.TransformerUtil;

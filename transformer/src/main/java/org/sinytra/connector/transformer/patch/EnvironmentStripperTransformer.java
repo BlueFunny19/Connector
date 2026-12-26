@@ -1,5 +1,9 @@
 package org.sinytra.connector.transformer.patch;
 
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.api.EnvironmentInterface;
@@ -8,16 +12,12 @@ import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
-import org.sinytra.adapter.analysis.selector.AnnotationHandle;
-import org.sinytra.adapter.analysis.selector.AnnotationValueHandle;
-import org.sinytra.adapter.env.ann.ClassTarget;
-import org.sinytra.adapter.env.ctx.PatchContext;
-import org.sinytra.adapter.env.ctx.PatchResult;
-import org.sinytra.adapter.transform.ClassTransformer;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
+import org.sinytra.adapter.api.ClassPatchContext;
+import org.sinytra.adapter.api.ClassTransformer;
+import org.sinytra.adapter.api.PatchResult;
+import org.sinytra.adapter.model.ann.AnnotationHandle;
+import org.sinytra.adapter.model.ann.AnnotationValueHandle;
 
 public class EnvironmentStripperTransformer implements ClassTransformer {
     private static final String ENVIRONMENT_ANNOTATION = Type.getDescriptor(Environment.class);
@@ -32,7 +32,7 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
     }
 
     @Override
-    public PatchResult apply(ClassNode classNode, ClassTarget classTarget, PatchContext context) {
+    public PatchResult apply(ClassNode classNode, ClassPatchContext context) {
         boolean applied = stripEnvironmentInterface(classNode.interfaces, classNode.invisibleAnnotations);
 
         List<MethodNode> removeMethods = new ArrayList<>();
@@ -44,7 +44,7 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
             }
         }
         classNode.methods.removeAll(removeMethods);
-        for (Iterator<FieldNode> it = classNode.fields.iterator(); it.hasNext(); ) {
+        for (Iterator<FieldNode> it = classNode.fields.iterator(); it.hasNext();) {
             FieldNode field = it.next();
             if (remove(field.invisibleAnnotations)) {
                 it.remove();
@@ -63,12 +63,12 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
                         String name = handle.getName();
                         if (name.startsWith(LAMBDA_PREFIX)) {
                             cls.methods.stream()
-                                .filter(m -> m.name.equals(name) && m.desc.equals(handle.getDesc()))
-                                .findFirst()
-                                .ifPresent(m -> {
-                                    list.add(m);
-                                    list.addAll(getMethodLambdas(cls, m));
-                                });
+                                    .filter(m -> m.name.equals(name) && m.desc.equals(handle.getDesc()))
+                                    .findFirst()
+                                    .ifPresent(m -> {
+                                        list.add(m);
+                                        list.addAll(getMethodLambdas(cls, m));
+                                    });
                         }
                     }
                 }
@@ -81,9 +81,10 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
         if (annotations != null) {
             boolean removed = false;
             for (AnnotationNode annotation : annotations) {
-                if (ENVIRONMENT_INTERFACE_DESCRIPTOR.equals(annotation.desc) && stripInterface(interfaces, new AnnotationHandle(annotation)) 
-                    || ENVIRONMENT_INTERFACES_DESCRIPTOR.equals(annotation.desc) && stripInterfaces(interfaces, new AnnotationHandle(annotation))
-                ) {
+                if (ENVIRONMENT_INTERFACE_DESCRIPTOR.equals(annotation.desc)
+                        && stripInterface(interfaces, new AnnotationHandle(annotation))
+                        || ENVIRONMENT_INTERFACES_DESCRIPTOR.equals(annotation.desc)
+                                && stripInterfaces(interfaces, new AnnotationHandle(annotation))) {
                     removed = true;
                 }
             }
@@ -94,7 +95,8 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
 
     private boolean stripInterfaces(List<String> interfaces, AnnotationHandle handle) {
         boolean removed = false;
-        List<AnnotationNode> annotations = handle.<List<AnnotationNode>>getValue("value").map(AnnotationValueHandle::get).orElse(List.of());
+        List<AnnotationNode> annotations = handle.<List<AnnotationNode>>getValue("value")
+                .map(AnnotationValueHandle::get).orElse(List.of());
         for (AnnotationNode annotation : annotations) {
             removed |= stripInterface(interfaces, new AnnotationHandle(annotation));
         }
@@ -125,7 +127,8 @@ public class EnvironmentStripperTransformer implements ClassTransformer {
 
     private boolean remove(AnnotationNode node) {
         if (node.values.size() != 2) {
-            throw new IllegalArgumentException("Unexpected " + node.values.size() + " values for annotation " + node.desc);
+            throw new IllegalArgumentException(
+                    "Unexpected " + node.values.size() + " values for annotation " + node.desc);
         }
         String[] args = (String[]) node.values.get(1);
         EnvType type = readEnvType(args);

@@ -34,8 +34,8 @@ import net.neoforged.fml.loading.progress.ProgressMeter;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.locating.IModFile;
 
-import org.sinytra.adapter.util.provider.ClassLookup;
-import org.sinytra.adapter.util.provider.ZipClassLookup;
+import org.sinytra.adapter.api.ClassLookup;
+import org.sinytra.adapter.api.ZipClassLookup;
 import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.locator.ConnectorFabricModMetadata;
 import org.sinytra.connector.locator.DependencyResolver;

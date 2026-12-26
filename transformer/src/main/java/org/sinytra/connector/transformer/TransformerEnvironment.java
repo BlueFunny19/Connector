@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import net.neoforged.art.api.ClassProvider;
 
-import org.sinytra.adapter.util.provider.ClassLookup;
+import org.sinytra.adapter.api.ClassLookup;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
 
 public interface TransformerEnvironment {

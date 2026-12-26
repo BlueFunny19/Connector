@@ -1,12 +1,13 @@
 package org.sinytra.connector.transformer.transform;
 
+import java.lang.reflect.Modifier;
+import java.util.*;
+
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Type;
-import org.sinytra.adapter.env.ctx.PatchEnvironment;
 
-import java.lang.reflect.Modifier;
-import java.util.*;
+import org.sinytra.adapter.api.PatchEnvironment;
 
 public class InheritingClassWriter extends ClassWriter {
     private final PatchEnvironment environment;
@@ -16,7 +17,8 @@ public class InheritingClassWriter extends ClassWriter {
         this.environment = environment;
     }
 
-    // This method is a relative reimplementation of the super method that relies on reading transformable classes without loading them through the class provider
+    // This method is a relative reimplementation of the super method that relies on reading transformable classes
+    // without loading them through the class provider
     @Override
     protected String getCommonSuperClass(String type1, String type2) {
         var t1Info = getClassInfo(type1);
@@ -58,13 +60,16 @@ public class InheritingClassWriter extends ClassWriter {
         var asmNode = this.environment.cleanClassLookup().getClass(className);
         if (asmNode.isPresent()) {
             var node = asmNode.get();
-            return new ClassInfo(Modifier.isInterface(node.access), node.superName, Objects.requireNonNullElse(node.interfaces, List.of()));
+            return new ClassInfo(Modifier.isInterface(node.access), node.superName,
+                    Objects.requireNonNullElse(node.interfaces, List.of()));
         }
         ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
         try {
             var clazz = Class.forName(className.replace('/', '.'), false, classLoader);
-            return new ClassInfo(clazz.isInterface(), clazz.getSuperclass() == null ? null : Type.getInternalName(clazz.getSuperclass()), Arrays.stream(clazz.getInterfaces())
-                .map(Type::getInternalName).toList());
+            return new ClassInfo(clazz.isInterface(),
+                    clazz.getSuperclass() == null ? null : Type.getInternalName(clazz.getSuperclass()),
+                    Arrays.stream(clazz.getInterfaces())
+                            .map(Type::getInternalName).toList());
         } catch (ClassNotFoundException e) {
             throw new TypeNotPresentException(className, e);
         }
