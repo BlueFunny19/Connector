@@ -39,30 +39,37 @@ val mod: SourceSet by sourceSets.creating
 val gameTest: SourceSet by sourceSets.creating
 val shade: Configuration by configurations.creating
 
-val fabricTestChild by tasks.registering(Jar::class) {
-    from("src/gameTest/fixtures/fabric")
-    from(gameTest.output.classesDirs) {
-        include("org/sinytra/connectortest/NestedMarker.class")
+fun testFixture(name: String, directory: String, vararg children: TaskProvider<Jar>) =
+    tasks.register<Jar>(name + "Fixture") {
+        from("src/gameTest/fixtures/$directory")
+        if (children.isNotEmpty()) {
+            into("META-INF/jars") {
+                from(*children)
+            }
+        }
+        archiveFileName.set("$name.jar")
+        destinationDirectory.set(layout.buildDirectory.dir("test-mods"))
     }
-    archiveFileName.set("fabric-child.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
-}
 
-val nativeTestChild by tasks.registering(Jar::class) {
-    from("src/gameTest/fixtures/neoforge")
-    archiveFileName.set("native-child.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("test-mods/nested"))
-}
-
-// The nested Fabric child is newer. A shared native dependency must keep the surviving parent.
-val olderTestChild by tasks.registering(Jar::class) {
-    from("src/gameTest/fixtures/older")
-    into("META-INF/jars") {
-        from(nativeTestChild)
+val fabricTestChild = testFixture("fabric-child", "fabric").apply {
+    configure {
+        from(gameTest.output.classesDirs) {
+            include("org/sinytra/connectortest/NestedMarker.class")
+        }
     }
-    archiveFileName.set("older-child.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("test-mods"))
 }
+val nativeTestChild = testFixture("native-child", "neoforge")
+
+// The upgraded Fabric child drops its copy of the bundle. The previous bundle and its
+// children must become available again without overriding the newer native provider.
+val newerBundle = testFixture("new-bundle", "new-bundle")
+val olderTestChild = testFixture("older-child", "older", nativeTestChild, newerBundle)
+val testBundle = testFixture(
+    "bundle", "bundle",
+    testFixture("leaf", "leaf"),
+    testFixture("client", "client"),
+    testFixture("native-older", "native-older")
+)
 
 val gameTestJar by tasks.registering(Jar::class) {
     from(gameTest.output) {
@@ -179,7 +186,7 @@ neoForge {
             systemProperty("connector.logging.markers", "MIXINPATCH")
             systemProperty("connector.cache.enabled", "false")
             // Use the real Fabric discovery path instead of putting the fixture on the mod classpath.
-            val fixtures = listOf(olderTestChild, gameTestJar).joinToString(",") {
+            val fixtures = listOf(olderTestChild, testBundle, gameTestJar).joinToString(",") {
                 it.get().archiveFile.get().asFile.absolutePath
             }
             systemProperty("connector.additionalModLocations", fixtures)
@@ -301,7 +308,7 @@ tasks {
         dependsOn(jar, shade)
     }
     named("runGameTestServer") {
-        dependsOn(olderTestChild, gameTestJar)
+        dependsOn(olderTestChild, testBundle, gameTestJar)
         doFirst {
             val directory = gameTestDirectory.get().asFile
             directory.mkdirs()
@@ -313,7 +320,7 @@ tasks {
             // A loader failure can terminate the game with exit code zero before any test runs.
             val log = gameTestDirectory.get().file("logs/latest.log").asFile
             val output = log.readText()
-            val expected = 12
+            val expected = 14
             check("Running test batch 'connector:0' ($expected tests)" in output &&
                     "All $expected required tests passed" in output) {
                 "Expected $expected Connector game tests to pass. See $log"

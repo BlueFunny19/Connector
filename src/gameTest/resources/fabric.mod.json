@@ -16,6 +16,10 @@
   "depends": {
     "connector-test-child": "1.0.0",
     "native-provider": ">=1.2.0",
+    "player-animator": ">=3.0.0",
+    "playeranimator": "1.0.0",
+    "connector-test-leaf": "*",
+    "connector-client": ">=1.0.0",
     "fabricloader": ">=0.19.5",
     "fabric-api": ">=0.116.99+1.21.1",
     "minecraft": "1.21.1"

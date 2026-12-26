@@ -133,6 +133,30 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
     }
 
     @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void restoredChildren(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        var bundle = loader.getModContainer("playeranimator").orElseThrow();
+        var leaf = loader.getModContainer("connector-test-leaf").orElseThrow();
+
+        helper.assertTrue(leaf.getContainingMod().orElseThrow() == bundle, "Lost the restored bundle's child");
+        helper.assertFalse(loader.isModLoaded("connector-client"), "A client-only dependency loaded on the server");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void nativeAliasPrecedence(GameTestHelper helper) {
+        var loader = FabricLoader.getInstance();
+        var provider = loader.getModContainer("player_animator").orElseThrow();
+        var owner = loader.getModContainer("connector_test").orElseThrow();
+
+        helper.assertTrue(loader.getModContainer("player-animator").orElseThrow() == provider,
+                "The configured fallback displaced the native provider");
+        helper.assertTrue(provider.getContainingMod().orElseThrow() == owner,
+                "The second mod in the newer native jar lost its owner");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
     public static void developmentTranslations(GameTestHelper helper) {
         var id = ResourceLocation.fromNamespaceAndPath("connector_test", "argument");
         var component = Component.translatableWithFallback("connector_test.missing", "%s %s", id, null);

@@ -1,0 +1,17 @@
+modLoader = "lowcodefml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "connector_test_native"
+version = "1.0.0"
+displayName = "Connector Native Test Mod"
+provides = ["legacy-provider"]
+
+[modproperties.connector_test_native]
+"fabric:provides" = ["native-provider"]
+
+[[mods]]
+modId = "player_animator"
+version = "3.0.0"
+displayName = "Connector Alias Test"

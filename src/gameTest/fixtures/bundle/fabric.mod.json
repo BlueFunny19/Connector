@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "playeranimator",
+  "version": "1.0.0",
+  "jars": [
+    {
+      "file": "META-INF/jars/leaf.jar"
+    },
+    {
+      "file": "META-INF/jars/client.jar"
+    },
+    {
+      "file": "META-INF/jars/native-older.jar"
+    }
+  ]
+}
