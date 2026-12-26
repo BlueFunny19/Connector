@@ -70,15 +70,15 @@ public class JarTransformInstance {
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
         resolver.getMap(JarTransformer.OBF_NAMESPACE, JarTransformer.SOURCE_NAMESPACE);
         resolver.getMap(JarTransformer.SOURCE_NAMESPACE, JarTransformer.OBF_NAMESPACE);
-        this.remapper = new MappingAwareReferenceMapper(resolver.getCurrentMap(JarTransformer.SOURCE_NAMESPACE));
+        IMappingFile mappingFile = resolver.getCurrentMap(JarTransformer.SOURCE_NAMESPACE);
+        var flatMappings = IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE);
+        this.remapper = new MappingAwareReferenceMapper(mappingFile, flatMappings);
 
-        IMappingFile mappingFile = FabricLoaderImpl.INSTANCE.getMappingResolver()
-                .getCurrentMap(JarTransformer.SOURCE_NAMESPACE);
         ClassProvider intermediaryClassProvider = new OptimizedRenamingTransformer.IntermediaryClassProvider(
                 classProvider, mappingFile, mappingFile.reverse(), s -> {
                 });
         this.enhancedRemapper = new MixinAwareEnhancedRemapper(intermediaryClassProvider, mappingFile,
-                IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE), s -> {
+                flatMappings, s -> {
                 });
         this.cleanClassLookup = cleanClassLookup;
         this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment,
@@ -156,7 +156,6 @@ public class JarTransformInstance {
                 .debug(s -> LOGGER.trace(JarTransformer.TRANSFORM_MARKER, s))
                 .ignoreJarPathPrefix("assets/", "data/");
         transformers.forEach(builder::add);
-        builder.add(new RefmapRemapper(refmap.files()));
         if (!metadata.containsAT()) {
             builder.add(new AccessWidenerTransformer(metadata.modMetadata().getClassTweaker(), resolver,
                     IntermediateMapping.get(JarTransformer.SOURCE_NAMESPACE)));
@@ -166,8 +165,7 @@ public class JarTransformInstance {
             renamer.run(input, output.toFile());
 
             try (FileSystem zipFile = FileSystems.newFileSystem(output)) {
-                patchTransformer.finalize(zipFile.getPath("/"), metadata.mixinConfigs(), refmap.files(),
-                        refmapHolder.getDirtyRefmaps());
+                patchTransformer.finalize(zipFile.getPath("/"), metadata.mixinConfigs(), refmap.files());
             }
         } catch (Throwable t) {
             LOGGER.error("Encountered error while transforming jar file {}", input.getAbsolutePath(), t);

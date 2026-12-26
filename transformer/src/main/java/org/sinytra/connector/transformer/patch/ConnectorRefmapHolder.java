@@ -1,9 +1,7 @@
 package org.sinytra.connector.transformer.patch;
 
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import org.sinytra.adapter.api.RefmapHolder;
 import org.sinytra.connector.transformer.transform.MappingAwareReferenceMapper;
@@ -11,16 +9,11 @@ import org.sinytra.connector.transformer.transform.MappingAwareReferenceMapper;
 public class ConnectorRefmapHolder implements RefmapHolder {
     private final MappingAwareReferenceMapper.SimpleRefmap merged;
     private final Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles;
-    private final Set<String> dirtyRefmaps = new HashSet<>();
 
     public ConnectorRefmapHolder(MappingAwareReferenceMapper.SimpleRefmap merged,
             Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles) {
         this.merged = merged;
         this.refmapFiles = refmapFiles;
-    }
-
-    public Set<String> getDirtyRefmaps() {
-        return this.dirtyRefmaps;
     }
 
     @Override
@@ -35,28 +28,22 @@ public class ConnectorRefmapHolder implements RefmapHolder {
     @Override
     public synchronized void copyEntries(String from, String to) {
         copyMapEntries(this.merged, from, to);
-        this.refmapFiles.forEach((name, refmap) -> {
-            if (copyMapEntries(refmap, from, to)) {
-                this.dirtyRefmaps.add(name);
-            }
-        });
+        for (var refmap : this.refmapFiles.values()) {
+            copyMapEntries(refmap, from, to);
+        }
     }
 
-    private boolean copyMapEntries(MappingAwareReferenceMapper.SimpleRefmap refmap, String from, String to) {
-        boolean dirty = false;
-        Map<String, String> mappingsRefs = refmap.mappings.get(from);
-        if (mappingsRefs != null) {
-            refmap.mappings.put(to, mappingsRefs);
-            dirty = true;
+    private static void copyMapEntries(MappingAwareReferenceMapper.SimpleRefmap refmap, String from, String to) {
+        copyClass(refmap.mappings, from, to);
+        for (var mappings : refmap.data.values()) {
+            copyClass(mappings, from, to);
         }
-        for (Map.Entry<String, Map<String, Map<String, String>>> entry : refmap.data.entrySet()) {
-            Map<String, Map<String, String>> map = entry.getValue();
-            Map<String, String> dataRefs = map.get(from);
-            if (dataRefs != null) {
-                map.put(to, dataRefs);
-                dirty = true;
-            }
+    }
+
+    private static void copyClass(Map<String, Map<String, String>> mappings, String from, String to) {
+        var references = mappings.get(from);
+        if (references != null) {
+            mappings.put(to, references);
         }
-        return dirty;
     }
 }

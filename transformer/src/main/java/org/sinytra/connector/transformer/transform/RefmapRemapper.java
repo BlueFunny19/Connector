@@ -1,10 +1,11 @@
 package org.sinytra.connector.transformer.transform;
 
-import java.io.*;
+import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.ProviderNotFoundException;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -15,9 +16,10 @@ import com.mojang.logging.LogUtils;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
-import net.neoforged.art.api.Transformer;
+public final class RefmapRemapper {
+    private RefmapRemapper() {
+    }
 
-public class RefmapRemapper implements Transformer {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new Gson();
     private static final String INTERMEDIARY_MAPPING_ENV = "named:intermediary";
@@ -35,11 +37,10 @@ public class RefmapRemapper implements Transformer {
         try (FileSystem fs = FileSystems.newFileSystem(input)) {
             for (String refmap : refmaps) {
                 Path refmapPath = fs.getPath(refmap);
-                if (Files.notExists(refmapPath)) {
-                    refmapPath = findRefmapOnClasspath(refmap, input, libs);
-                }
-                if (refmapPath != null) {
-                    byte[] data = Files.readAllBytes(refmapPath);
+                String data = Files.isRegularFile(refmapPath)
+                        ? Files.readString(refmapPath)
+                        : findRefmapOnClasspath(refmap, input, libs);
+                if (data != null) {
                     MappingAwareReferenceMapper.SimpleRefmap remapped = remapRefmapInPlace(data, remapper);
                     refmapFiles.put(refmap, remapped);
                     results = results.merge(remapped);
@@ -52,61 +53,36 @@ public class RefmapRemapper implements Transformer {
     }
 
     @Nullable
-    private static Path findRefmapOnClasspath(String resource, Path exclude, List<Path> libs) {
+    private static String findRefmapOnClasspath(String resource, Path exclude, List<Path> libs) {
         for (Path lib : libs) {
-            if (lib == exclude) {
+            if (lib.equals(exclude)) {
                 continue;
             }
-            Path basePath;
-            if (Files.isDirectory(lib)) {
-                basePath = lib;
-            } else {
-                try {
-                    FileSystem fs = FileSystems.newFileSystem(lib);
-                    basePath = fs.getPath("");
-                } catch (Exception e) {
-                    LOGGER.error("Error opening jar file", e);
-                    return null;
+
+            try {
+                if (Files.isDirectory(lib)) {
+                    Path path = lib.resolve(resource).normalize();
+                    if (path.startsWith(lib) && Files.isRegularFile(path)) {
+                        return Files.readString(path);
+                    }
+                } else if (Files.isRegularFile(lib)) {
+                    try (FileSystem fs = FileSystems.newFileSystem(lib)) {
+                        Path path = fs.getPath(resource);
+                        if (Files.isRegularFile(path)) {
+                            return Files.readString(path);
+                        }
+                    }
                 }
-            }
-            Path path = basePath.resolve(resource);
-            if (Files.exists(path)) {
-                return path;
+            } catch (IOException | ProviderNotFoundException e) {
+                LOGGER.debug("Could not look for refmap {} in {}", resource, lib, e);
             }
         }
         return null;
     }
 
-    private final Map<String, MappingAwareReferenceMapper.SimpleRefmap> files;
-
-    public RefmapRemapper(Map<String, MappingAwareReferenceMapper.SimpleRefmap> files) {
-        this.files = files;
-    }
-
-    @Override
-    public ResourceEntry process(ResourceEntry entry) {
-        String name = entry.getName();
-        if (this.files.containsKey(name)) {
-            try (ByteArrayOutputStream byteStream = new ByteArrayOutputStream()) {
-                try (Writer writer = new OutputStreamWriter(byteStream)) {
-                    this.files.get(name).write(writer);
-                    writer.flush();
-                }
-                byte[] data = byteStream.toByteArray();
-                return ResourceEntry.create(name, entry.getTime(), data);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-        return entry;
-    }
-
-    private static MappingAwareReferenceMapper.SimpleRefmap remapRefmapInPlace(byte[] data,
+    private static MappingAwareReferenceMapper.SimpleRefmap remapRefmapInPlace(String data,
             MappingAwareReferenceMapper remapper) {
-        Reader reader = new InputStreamReader(new ByteArrayInputStream(data));
-        MappingAwareReferenceMapper.SimpleRefmap simpleRefmap = GSON.fromJson(reader,
-                MappingAwareReferenceMapper.SimpleRefmap.class);
-        Map<String, String> replacements = Map.of(INTERMEDIARY_MAPPING_ENV, MOJ_MAPPING_ENV);
-        return remapper.remap(simpleRefmap, replacements);
+        var refmap = GSON.fromJson(data, MappingAwareReferenceMapper.SimpleRefmap.class);
+        return remapper.remap(refmap, Map.of(INTERMEDIARY_MAPPING_ENV, MOJ_MAPPING_ENV));
     }
 }

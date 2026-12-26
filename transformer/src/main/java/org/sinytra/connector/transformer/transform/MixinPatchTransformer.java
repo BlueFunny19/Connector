@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import com.google.gson.Gson;
@@ -72,7 +71,7 @@ public class MixinPatchTransformer implements Transformer {
     }
 
     public void finalize(Path zipRoot, Collection<String> configs,
-            Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles, Set<String> dirtyRefmaps)
+            Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles)
             throws IOException {
         var generatedClasses = new ArrayList<>(this.environment.classGenerator().getGeneratedMixinClasses().keySet());
         generatedClasses.sort(String::compareTo);
@@ -112,10 +111,12 @@ public class MixinPatchTransformer implements Transformer {
             }
         }
 
-        for (String name : dirtyRefmaps) {
-            Path path = zipRoot.resolve(name);
-            if (refmapFiles.containsKey(name) && Files.isRegularFile(path)) {
-                Files.writeString(path, GSON.toJson(refmapFiles.get(name)));
+        // A class worker may copy refmap entries while ART is processing resources on another thread.
+        // Serialize the final maps only after all class workers have finished.
+        for (var refmap : refmapFiles.entrySet()) {
+            Path path = zipRoot.resolve(refmap.getKey());
+            if (Files.isRegularFile(path)) {
+                Files.writeString(path, GSON.toJson(refmap.getValue()));
             }
         }
 
