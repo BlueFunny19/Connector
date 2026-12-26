@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.launch.MixinBootstrap;
@@ -23,7 +24,7 @@ import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 public final class PortableTransformerFrontend {
     private static final Logger LOGGER = LoggerFactory.getLogger(PortableTransformerFrontend.class);
 
-    public record TransformOutput(boolean success, String primaryModid) {
+    public record TransformOutput(boolean success, @Nullable String primaryModid) {
     }
 
     public TransformOutput transform(List<Path> sources, Path outputDir, Path primarySource, Path cleanPath,
@@ -50,10 +51,22 @@ public final class PortableTransformerFrontend {
 
         var resolved = ProbeModDiscoverer.resolveClassPath(libraries, tempDir);
         var nativeIds = getNativeIds(resolved);
+        if (nativeIds.contains(FabricMetadataTransformer.normalizeModId(primaryId))) {
+            LOGGER.error("Primary mod {} is already provided by a native mod", primaryId);
+            return new TransformOutput(false, primaryId);
+        }
+
         candidates.removeIf(jar -> {
             String id = jar.modPath().metadata().modMetadata().getId();
             return nativeIds.contains(FabricMetadataTransformer.normalizeModId(id));
         });
+
+        Set<Path> outputs = new HashSet<>();
+        for (var jar : candidates) {
+            if (!outputs.add(jar.modPath().path())) {
+                throw new IllegalArgumentException("Duplicate output filename: " + jar.modPath().path());
+            }
+        }
 
         try {
             var results = transformer.transform(candidates, resolved);

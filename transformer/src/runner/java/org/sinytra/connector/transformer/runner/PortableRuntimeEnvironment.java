@@ -4,6 +4,7 @@ import static cpw.mods.modlauncher.api.LambdaExceptionUtils.uncheck;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 import net.fabricmc.api.EnvType;
@@ -110,7 +111,8 @@ public class PortableRuntimeEnvironment implements TransformerEnvironment {
 
     @Override
     public String getJarCacheVersion() {
-        return java.util.Objects.requireNonNullElse(getClass().getPackage().getImplementationVersion(), "dev");
+        // Probe evaluates a fresh input set on each run, including an arbitrary classpath and clean jar.
+        return UUID.randomUUID().toString();
     }
 
     private static class DummyProgressMeter implements TransformProgressMeter {

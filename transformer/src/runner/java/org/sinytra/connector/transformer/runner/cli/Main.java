@@ -1,5 +1,6 @@
 package org.sinytra.connector.transformer.runner.cli;
 
+import java.io.IOException;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,29 +16,27 @@ import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.ScopeType;
 
 import org.sinytra.connector.transformer.runner.PortableTransformerFrontend;
+import org.sinytra.connector.transformer.runner.PortableTransformerFrontend.TransformOutput;
 
-@Command(name = "probe", subcommands = {
-        HelpCommand.class
-}, mixinStandardHelpOptions = true)
+@Command(name = "probe", subcommands = HelpCommand.class, mixinStandardHelpOptions = true)
 public class Main implements Callable<Integer> {
     private static final Logger LOGGER = LoggerFactory.getLogger(Main.class);
 
-    @Option(names = "--source", arity = "1..*", scope = ScopeType.INHERIT, description = "Specifies one or more jar paths to transform", required = true)
+    @Option(names = "--source", arity = "1..*", description = "Jars, primary Fabric mod first", required = true)
     List<Path> sources = new ArrayList<>();
 
-    @Option(names = "--clean", scope = ScopeType.INHERIT, description = "Compiled unpatched vanilla jar", required = true)
+    @Option(names = "--clean", description = "Compiled unpatched vanilla jar", required = true)
     Path cleanPath;
 
-    @Option(names = "--classpath", arity = "*", scope = ScopeType.INHERIT, description = "Specifies transformation classpath")
+    @Option(names = "--classpath", arity = "*", description = "Specifies transformation classpath")
     List<Path> classPath = new ArrayList<>();
 
-    @Option(names = "--game-version", scope = ScopeType.INHERIT, description = "Specifies game version used in cache file names", required = true)
+    @Option(names = "--game-version", description = "Game version used in output filenames", required = true)
     String gameVersion;
 
-    @Option(names = "--work-dir", scope = ScopeType.INHERIT, description = "Where temporary working directories are stored.", required = true)
+    @Option(names = "--work-dir", description = "Directory for jars and report", required = true)
     Path workDir;
 
     public static void main(String[] args) {
@@ -48,11 +47,20 @@ public class Main implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         LOGGER.info("Running Probe Transformer version {}", getVersion());
-        Path primarySource = sources.getFirst();
-        PortableTransformerFrontend.TransformOutput result = new PortableTransformerFrontend().transform(sources,
-                workDir, primarySource, cleanPath, classPath, gameVersion);
-
+        Files.createDirectories(workDir);
         Path output = workDir.resolve("output.json");
+        Files.deleteIfExists(output);
+
+        Path primarySource = sources.getFirst();
+        TransformOutput result;
+        try {
+            result = new PortableTransformerFrontend().transform(sources, workDir, primarySource, cleanPath,
+                    classPath, gameVersion);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("Cannot analyze {}", primarySource, e);
+            result = new TransformOutput(false, null);
+        }
+
         Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
         try (Writer writer = Files.newBufferedWriter(output)) {
             gson.toJson(result, writer);

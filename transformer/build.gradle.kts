@@ -66,6 +66,7 @@ dependencies {
     implementation(libs.mixin)
 
     testImplementation(runner.output)
+    testImplementation(libs.picocli.cli)
     "runnerImplementation"(sourceSets.main.get().output)
     "runnerImplementation"(libs.picocli.cli)
     shade(libs.picocli.cli)
