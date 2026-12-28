@@ -2,21 +2,22 @@ package org.sinytra.connector.transformer.jar;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
-import net.fabricmc.loader.impl.MappingResolverImpl;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import net.neoforged.srgutils.IMappingFile;
 
 public class IntermediateMapping {
-    private static final Map<String, IntermediateMapping> INTERMEDIATE_MAPPINGS_CACHE = new HashMap<>();
+    private static final Map<String, IntermediateMapping> INTERMEDIATE_MAPPINGS_CACHE = new ConcurrentHashMap<>();
     // Filter out non-obfuscated method names used in mapping namespaces as those don't need
     // to be remapped and will only cause issues with our barebones find/replace remapper
     private static final Map<String, Collection<String>> MAPPING_PREFIXES = Map.of(
@@ -29,46 +30,43 @@ public class IntermediateMapping {
     private final Map<String, String> extendedMappings;
 
     public static IntermediateMapping get(String sourceNamespace) {
-        IntermediateMapping existing = INTERMEDIATE_MAPPINGS_CACHE.get(sourceNamespace);
-        if (existing == null) {
-            synchronized (JarTransformer.class) {
-                existing = INTERMEDIATE_MAPPINGS_CACHE.get(sourceNamespace);
-                if (existing != null) {
-                    return existing;
-                }
+        return INTERMEDIATE_MAPPINGS_CACHE.computeIfAbsent(sourceNamespace, namespace -> {
+            LOGGER.debug(JarTransformer.TRANSFORM_MARKER, "Creating flat intermediate mapping for namespace {}",
+                    namespace);
+            return create(FabricLoaderImpl.INSTANCE.getMappingResolver().getCurrentMap(namespace), namespace);
+        });
+    }
 
-                LOGGER.debug(JarTransformer.TRANSFORM_MARKER, "Creating flat intermediate mapping for namespace {}",
-                        sourceNamespace);
-                // Intermediary sometimes contains duplicate names for different methods (why?). We exclude those.
-                Collection<String> prefixes = MAPPING_PREFIXES.get(sourceNamespace);
-                MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
-                Map<String, String> resolved = new HashMap<>();
-                Map<String, IMappingFile.INode> buffer = new HashMap<>();
-                Map<String, String> extendedMappings = new HashMap<>();
-                resolver.getCurrentMap(sourceNamespace).getClasses().stream()
-                        .flatMap(cls -> Stream
-                                .concat(Stream.of(cls),
-                                        Stream.concat(cls.getFields().stream(), cls.getMethods().stream()))
-                                .filter(node -> prefixes.stream().anyMatch(node.getOriginal()::startsWith)))
-                        .forEach(node -> {
-                            String original = node.getOriginal();
-                            String mapped = node.getMapped();
-                            String mapping = resolved.get(original);
-                            if (mapping != null && !mapping.equals(mapped)) {
-                                resolved.remove(original);
-                                extendedMappings.put(getMappingKey(buffer.remove(original)), mapping);
-                                extendedMappings.put(getMappingKey(node), mapped);
-                            } else if (!extendedMappings.containsKey(getMappingKey(node))) {
-                                resolved.put(original, mapped);
-                                buffer.put(original, node);
-                            }
-                        });
-                IntermediateMapping mapping = new IntermediateMapping(resolved, extendedMappings);
-                INTERMEDIATE_MAPPINGS_CACHE.put(sourceNamespace, mapping);
-                return mapping;
+    static IntermediateMapping create(IMappingFile file, String namespace) {
+        Collection<String> prefixes = MAPPING_PREFIXES.get(namespace);
+        Map<String, String> resolved = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        nodes(file).filter(node -> prefixes.stream().anyMatch(node.getOriginal()::startsWith))
+                .forEach(node -> putUnique(resolved, ambiguous, node.getOriginal(), node.getMapped()));
+
+        // Revisit all overloads, including earlier descriptors which happened to map to the same name.
+        Map<String, String> extended = new HashMap<>();
+        if (!ambiguous.isEmpty()) {
+            Set<String> conflicts = new HashSet<>();
+            nodes(file).filter(node -> ambiguous.contains(node.getOriginal()))
+                    .forEach(node -> putUnique(extended, conflicts, getMappingKey(node), node.getMapped()));
+        }
+        return new IntermediateMapping(resolved, extended);
+    }
+
+    private static Stream<IMappingFile.INode> nodes(IMappingFile file) {
+        return file.getClasses().stream().flatMap(cls -> Stream.concat(Stream.of(cls),
+                Stream.concat(cls.getFields().stream(), cls.getMethods().stream())));
+    }
+
+    private static void putUnique(Map<String, String> names, Set<String> conflicts, String key, String value) {
+        if (!conflicts.contains(key)) {
+            String previous = names.putIfAbsent(key, value);
+            if (previous != null && !previous.equals(value)) {
+                names.remove(key);
+                conflicts.add(key);
             }
         }
-        return existing;
     }
 
     private static String getMappingKey(IMappingFile.INode node) {

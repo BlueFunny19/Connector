@@ -1,9 +1,11 @@
 package org.sinytra.connector.transformer.transform;
 
+import static org.objectweb.asm.Opcodes.ACC_ABSTRACT;
 import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
 import static org.objectweb.asm.Opcodes.ACC_STATIC;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +25,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.Remapper;
@@ -45,6 +48,7 @@ import net.neoforged.srgutils.IMappingFile;
 import org.sinytra.adapter.analysis.flow.DataFlow;
 import org.sinytra.adapter.model.ann.AnnotationHandle;
 import org.sinytra.adapter.model.ann.AnnotationValueHandle;
+import org.sinytra.adapter.model.constant.MixinAnnotations;
 import org.sinytra.connector.transformer.jar.IntermediateMapping;
 
 public final class OptimizedRenamingTransformer implements Transformer {
@@ -70,9 +74,10 @@ public final class OptimizedRenamingTransformer implements Transformer {
 
     @Override
     public ClassEntry process(ClassEntry entry) {
+        var reader = new ClassReader(entry.getData());
         var node = new ClassNode();
-        new ClassReader(entry.getData()).accept(this.remapper.createClassRemapper(node), 0);
-        postProcess(node);
+        reader.accept(new SourceCallVisitor(reader, node), 0);
+        postProcess(node, reader.getClassName());
 
         var writer = new ClassWriter(0);
         node.accept(writer);
@@ -83,7 +88,7 @@ public final class OptimizedRenamingTransformer implements Transformer {
         return ClassEntry.create(node.name + ".class", entry.getTime(), data);
     }
 
-    private void postProcess(ClassNode node) {
+    private void postProcess(ClassNode node, String sourceOwner) {
         // Mixin annotations decide whether their string references are already remapped.
         // Wait until we have read the full annotation before rewriting those values.
         PostProcessRemapper postProcessRemapper = new PostProcessRemapper(this.remapper.flatMappings, this.remapper);
@@ -114,49 +119,88 @@ public final class OptimizedRenamingTransformer implements Transformer {
                     }
                 }
             }
-            avoidAmbiguousMappingRecursion(node, method);
+            disableDuplicateOverrides(sourceOwner, node, method);
         }
         for (FieldNode field : node.fields) {
             field.value = postProcessRemapper.mapValue(field.value);
         }
     }
 
-    private void avoidAmbiguousMappingRecursion(ClassNode classNode, MethodNode method) {
-        int parentMethods = countAmbiguousOverriddenMethods(classNode, method);
-        if (parentMethods > 1) {
-            for (AbstractInsnNode insn : method.instructions) {
-                if (insn instanceof MethodInsnNode minsn && minsn.getOpcode() == Opcodes.INVOKEVIRTUAL
-                        && minsn.owner.equals(classNode.name) && minsn.name.equals(method.name)
-                        && minsn.desc.equals(method.desc)) {
-                    List<AbstractInsnNode> insns = DataFlow.of(method).resolveCallOperandProducers(minsn);
-                    if (insns != null && !insns.isEmpty() && insns.getFirst() instanceof VarInsnNode varInsn
-                            && varInsn.var == 0) {
-                        method.instructions.set(minsn, new MethodInsnNode(Opcodes.INVOKESPECIAL, classNode.superName,
-                                minsn.name, minsn.desc, minsn.itf));
+    // Two different virtual methods can collapse to one name. Distinguish a real recursive call
+    // from a call to the other inherited method while both source and mapped names are available.
+    private final class SourceCallVisitor extends ClassVisitor {
+        private final ClassReader source;
+        private final ClassNode target;
+
+        SourceCallVisitor(ClassReader source, ClassNode target) {
+            super(Opcodes.ASM9, remapper.createClassRemapper(target));
+            this.source = source;
+            this.target = target;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                String[] exceptions) {
+            var delegate = super.visitMethod(access, name, descriptor, signature, exceptions);
+            if ((access & (ACC_STATIC | ACC_PRIVATE | ACC_ABSTRACT)) != 0 || source.getSuperName() == null) {
+                return delegate;
+            }
+            var method = target.methods.getLast();
+            return new MethodVisitor(Opcodes.ASM9, delegate) {
+                private List<MethodInsnNode> collisions;
+
+                @Override
+                public void visitMethodInsn(int opcode, String owner, String call, String desc, boolean itf) {
+                    super.visitMethodInsn(opcode, owner, call, desc, itf);
+                    if (opcode != Opcodes.INVOKEVIRTUAL || !owner.equals(source.getClassName())
+                            || call.equals(name) && desc.equals(descriptor)) {
+                        return;
+                    }
+                    if (method.instructions.getLast() instanceof MethodInsnNode mapped
+                            && mapped.name.equals(method.name) && mapped.desc.equals(method.desc)
+                            && remapper.findSourceMethods(source.getSuperName(), mapped.name, mapped.desc)
+                                    .anyMatch(parent -> parent.getName().equals(call)
+                                            && parent.getDescriptor().equals(desc)
+                                            && (parent.getAccess() & (ACC_PRIVATE | ACC_STATIC | ACC_ABSTRACT)) == 0)) {
+                        if (this.collisions == null) {
+                            this.collisions = new ArrayList<>();
+                        }
+                        this.collisions.add(mapped);
                     }
                 }
-            }
-        }
-        // Look for ambiguous methods in our own class
-        if (parentMethods > 0) {
-            int i = 1;
-            for (MethodNode m : classNode.methods) {
-                if (m != method && m.name.equals(method.name) && m.desc.equals(method.desc)) {
-                    m.name += "$connector_disabled$" + i++;
+
+                @Override
+                public void visitEnd() {
+                    super.visitEnd();
+                    if (this.collisions != null) {
+                        var flow = DataFlow.of(method);
+                        for (var call : this.collisions) {
+                            var operands = flow.resolveCallOperandProducers(call);
+                            if (operands != null && !operands.isEmpty()
+                                    && operands.getFirst() instanceof VarInsnNode receiver
+                                    && receiver.getOpcode() == Opcodes.ALOAD && receiver.var == 0) {
+                                call.setOpcode(Opcodes.INVOKESPECIAL);
+                                call.owner = target.superName;
+                            }
+                        }
+                    }
                 }
-            }
+            };
         }
     }
 
-    private int countAmbiguousOverriddenMethods(ClassNode classNode, MethodNode method) {
-        if (classNode.superName == null) {
-            return 0;
+    private void disableDuplicateOverrides(String sourceOwner, ClassNode node, MethodNode method) {
+        if (node.superName == null || remapper.findSourceMethods(sourceOwner, method.name, method.desc)
+                .noneMatch(source -> !source.getName().equals(method.name)
+                        && (source.getAccess() & (ACC_PRIVATE | ACC_STATIC)) == 0)) {
+            return;
         }
-
-        return (int) this.remapper.findSourceMethods(classNode.name, method.name, method.desc)
-                .filter(source -> !source.getName().equals(method.name))
-                .filter(source -> (source.getAccess() & (ACC_PRIVATE | ACC_STATIC)) == 0)
-                .count();
+        int index = 1;
+        for (MethodNode other : node.methods) {
+            if (other != method && other.name.equals(method.name) && other.desc.equals(method.desc)) {
+                other.name += "$connector_disabled$" + index++;
+            }
+        }
     }
 
     private void processMixinAnnotation(AnnotationNode annotation, PostProcessRemapper postProcessRemapper) {
@@ -398,7 +442,10 @@ public final class OptimizedRenamingTransformer implements Transformer {
 
         @Override
         public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
-            return new MixinAnnotationVisitor(this.api, super.visitAnnotation(descriptor, visible), this.targets, null);
+            AnnotationVisitor visitor = super.visitAnnotation(descriptor, visible);
+            return MixinAnnotations.MIXIN.equals(descriptor)
+                    ? new MixinAnnotationVisitor(this.api, visitor, this.targets, null)
+                    : visitor;
         }
     }
 
