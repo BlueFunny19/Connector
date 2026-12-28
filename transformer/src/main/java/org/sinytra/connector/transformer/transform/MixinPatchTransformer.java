@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -16,6 +18,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.SemanticVersion;
 import net.fabricmc.loader.api.Version;
@@ -32,6 +35,7 @@ import net.neoforged.art.api.Transformer;
 
 import org.sinytra.adapter.api.DynamicPatches;
 import org.sinytra.adapter.api.MethodPatch;
+import org.sinytra.adapter.api.MixinClassGenerator.GeneratedClass;
 import org.sinytra.adapter.api.PatchEnvironment;
 import org.sinytra.adapter.api.PatchResult;
 import org.sinytra.adapter.api.Patcher;
@@ -73,43 +77,7 @@ public class MixinPatchTransformer implements Transformer {
     public void finalize(Path zipRoot, Collection<String> configs,
             Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles)
             throws IOException {
-        var generatedClasses = new ArrayList<>(this.environment.classGenerator().getGeneratedMixinClasses().keySet());
-        generatedClasses.sort(String::compareTo);
-
-        for (String config : configs) {
-            Path entry = zipRoot.resolve(config);
-            if (!Files.exists(entry)) {
-                continue;
-            }
-
-            JsonObject json;
-            try (Reader reader = Files.newBufferedReader(entry)) {
-                json = JsonParser.parseReader(reader).getAsJsonObject();
-            }
-            boolean changed = requireMixinExtrasVersion(json, config);
-
-            if (json.has("package") && !generatedClasses.isEmpty()) {
-                String prefix = json.get("package").getAsString().replace('.', '/') + "/";
-                JsonArray mixins = json.has("mixins") ? json.getAsJsonArray("mixins") : new JsonArray();
-                // Multiple configurations can share a package. Emit each generated mixin once.
-                boolean added = generatedClasses.removeIf(name -> {
-                    if (!name.startsWith(prefix)) {
-                        return false;
-                    }
-                    mixins.add(name.substring(prefix.length()).replace('/', '.'));
-                    return true;
-                });
-
-                if (added) {
-                    json.add("mixins", mixins);
-                    changed = true;
-                }
-            }
-
-            if (changed) {
-                Files.writeString(entry, GSON.toJson(json));
-            }
-        }
+        updateMixinConfigs(zipRoot, configs, this.environment.classGenerator().getGeneratedMixinClasses().values());
 
         // A class worker may copy refmap entries while ART is processing resources on another thread.
         // Serialize the final maps only after all class workers have finished.
@@ -121,6 +89,104 @@ public class MixinPatchTransformer implements Transformer {
         }
 
         stripMissingProviders(zipRoot);
+    }
+
+    static void updateMixinConfigs(Path zipRoot, Collection<String> configs, Collection<GeneratedClass> generated)
+            throws IOException {
+        Map<Path, JsonObject> owners = new LinkedHashMap<>();
+        Map<Path, JsonObject> changed = new LinkedHashMap<>();
+        for (String config : configs) {
+            Path entry = zipRoot.resolve(config);
+            if (!Files.exists(entry)) {
+                continue;
+            }
+
+            JsonObject json;
+            try (Reader reader = Files.newBufferedReader(entry)) {
+                json = JsonParser.parseReader(reader).getAsJsonObject();
+            }
+            if (requireMixinExtrasVersion(json, config)) {
+                changed.put(entry, json);
+            }
+            if (!generated.isEmpty() && json.has("package")) {
+                owners.put(entry, json);
+            }
+        }
+
+        if (!generated.isEmpty()) {
+            var sorted = new ArrayList<>(generated);
+            sorted.sort(Comparator.comparing(GeneratedClass::generatedName));
+            for (var mixin : sorted) {
+                registerGeneratedMixin(mixin, owners, changed);
+            }
+        }
+        for (var entry : changed.entrySet()) {
+            Files.writeString(entry.getKey(), GSON.toJson(entry.getValue()));
+        }
+    }
+
+    private static void registerGeneratedMixin(GeneratedClass mixin, Map<Path, JsonObject> configs,
+            Map<Path, JsonObject> changed) {
+        Path fallback = null;
+        boolean client = false;
+        boolean server = false;
+        for (var entry : configs.entrySet()) {
+            var json = entry.getValue();
+            String prefix = json.get("package").getAsString().replace('.', '/') + "/";
+            if (!mixin.generatedName().startsWith(prefix)) {
+                continue;
+            }
+            if (fallback == null) {
+                fallback = entry.getKey();
+            }
+            if (!mixin.originalName().startsWith(prefix)) {
+                continue;
+            }
+            var original = new JsonPrimitive(mixin.originalName().substring(prefix.length()).replace('/', '.'));
+            boolean common = declares(json, "mixins", original);
+            boolean addClient = !client && (common || declares(json, "client", original));
+            boolean addServer = !server && (common || declares(json, "server", original));
+            if (!addClient && !addServer) {
+                continue;
+            }
+
+            // The same source can be declared on both sides, even in separate configurations.
+            if (common && addClient && addServer) {
+                addMixin(json, "mixins", mixin);
+            } else {
+                if (addClient) {
+                    addMixin(json, "client", mixin);
+                }
+                if (addServer) {
+                    addMixin(json, "server", mixin);
+                }
+            }
+            changed.put(entry.getKey(), json);
+            client |= addClient;
+            server |= addServer;
+            if (client && server) {
+                return;
+            }
+        }
+
+        // A plugin may provide the original class dynamically. Prefer the first declared package.
+        if (!client && !server && fallback != null) {
+            var json = configs.get(fallback);
+            addMixin(json, "mixins", mixin);
+            changed.put(fallback, json);
+        }
+    }
+
+    private static boolean declares(JsonObject config, String side, JsonPrimitive original) {
+        return config.get(side) instanceof JsonArray entries && entries.contains(original);
+    }
+
+    private static void addMixin(JsonObject config, String side, GeneratedClass mixin) {
+        if (!config.has(side)) {
+            config.add(side, new JsonArray());
+        }
+        int prefix = config.get("package").getAsString().length() + 1;
+        config.getAsJsonArray(side).add(mixin.generatedName().substring(prefix).replace('/', '.'));
     }
 
     static void stripMissingProviders(Path zipRoot) throws IOException {
