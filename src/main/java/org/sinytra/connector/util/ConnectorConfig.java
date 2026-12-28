@@ -12,7 +12,6 @@ import java.util.function.Supplier;
 
 import com.google.common.base.Suppliers;
 import com.google.common.collect.HashMultimap;
-import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -54,16 +53,17 @@ public record ConnectorConfig(int version, List<String> hiddenMods, Multimap<Str
                         multimap.asMap().forEach((key, val) -> map.put(key, List.copyOf(val)));
                         return map;
                     })
-                    .optionalFieldOf("globalModAliases", ImmutableMultimap.of())
-                    .forGetter(ConnectorConfig::globalModAliases),
+                    .optionalFieldOf("globalModAliases")
+                    .forGetter(c -> Optional.of(c.globalModAliases())),
             Codec.BOOL
                     .optionalFieldOf("enableMixinSafeguard")
                     .forGetter(c -> Optional.of(c.enableMixinSafeguard())))
             .apply(instance, ConnectorConfig::new));
 
     ConnectorConfig(Optional<Integer> version, Optional<List<String>> hiddenMods,
-            Multimap<String, String> globalModAliases, Optional<Boolean> enableMixinSafeguard) {
-        this(version.orElse(1), hiddenMods.orElseGet(List::of), globalModAliases, enableMixinSafeguard.orElse(true));
+            Optional<Multimap<String, String>> globalModAliases, Optional<Boolean> enableMixinSafeguard) {
+        this(version.orElse(1), hiddenMods.orElseGet(List::of),
+                globalModAliases.orElse(ConnectorUtil.DEFAULT_GLOBAL_MOD_ALIASES), enableMixinSafeguard.orElse(true));
     }
 
     private static final ConnectorConfig DEFAULT = new ConnectorConfig(1, List.of(),

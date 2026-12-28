@@ -43,10 +43,11 @@ public abstract class NetworkRegistryMixin {
             at = @At(value = "INVOKE", target = "Ljava/lang/String;equals(Ljava/lang/Object;)Z"))
     private static boolean allowMinecraftModdedPayload(boolean result, CustomPacketPayload payload) {
         if (result) {
-            for (Map.Entry<ConnectionProtocol, Map<ResourceLocation, PayloadRegistration<?>>> entry : PAYLOAD_REGISTRATIONS
-                    .entrySet()) {
-                if (entry.getValue().containsKey(payload.type().id())) {
-                    return true;
+            ResourceLocation id = payload.type().id();
+            for (var registrations : PAYLOAD_REGISTRATIONS.values()) {
+                if (registrations.containsKey(id)) {
+                    // NeoForge negates the vanilla namespace check in isModdedPayload.
+                    return false;
                 }
             }
         }
