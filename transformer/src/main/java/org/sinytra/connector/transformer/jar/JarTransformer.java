@@ -5,9 +5,11 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.google.common.base.Stopwatch;
+import com.google.common.hash.Hashing;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.util.SystemProperties;
@@ -34,8 +37,10 @@ import org.sinytra.adapter.api.AuditTrail;
 import org.sinytra.adapter.api.ClassLookup;
 import org.sinytra.connector.transformer.TransformerEnvironment;
 import org.sinytra.connector.transformer.plugin.PluginManager;
+import org.sinytra.connector.transformer.transform.RefmapRemapper;
 import org.sinytra.connector.transformer.transform.TransformProgressMeter;
 import org.sinytra.connector.transformer.transform.TransformerUtil;
+import org.sinytra.connector.transformer.transform.TransformerUtil.CacheFile;
 
 public final class JarTransformer {
     public static final String SOURCE_NAMESPACE = "intermediary";
@@ -45,7 +50,6 @@ public final class JarTransformer {
 
     private final TransformerEnvironment environment;
     private final PluginManager plugins;
-    private final TransformerUtil.CacheFile generated;
 
     public JarTransformer(TransformerEnvironment environment) {
         this.environment = environment;
@@ -54,39 +58,89 @@ public final class JarTransformer {
             cacheVersion += ",no-strip";
         }
         this.plugins = PluginManager.load(cacheVersion);
-        this.generated = TransformerUtil.getCached(null, environment.getGeneratedJarPath(),
-                this.plugins.cacheVersion());
     }
 
-    public List<TransformedFabricModPath> transform(List<TransformableJar> jars, List<Path> libs) {
-        // FML also loads the generated jar on a full cache hit. Never hand it an unverified file.
-        if (!this.generated.isUpToDate()) {
-            try {
-                this.generated.discard();
-            } catch (IOException e) {
-                throw this.environment.onTransformationError("Failed to clear the generated adapter jar", e);
-            }
+    public List<TransformedFabricModPath> transform(List<TransformableJar> jars, List<Path> libs) throws IOException {
+        List<Path> inputLibs = new ArrayList<>(libs);
+        for (var jar : jars) {
+            inputLibs.add(jar.input().toPath());
         }
 
-        List<Path> inputLibs = new ArrayList<>(libs);
+        // Resolve once, using the same classpath order and bytes for validation and transformation.
+        var external = new HashMap<String, String>();
+        var sources = new ArrayList<String>(jars.size());
+        var fingerprints = new ArrayList<String>(jars.size());
+        for (var jar : jars) {
+            String digest = TransformerUtil.digest(jar.input().toPath());
+            sources.add(digest);
+            fingerprints.add(inputFingerprint(digest, jar.modPath().metadata().externalRefmaps(), inputLibs, external));
+        }
+
+        // Class hierarchy links cross input jars. An external refmap affects only its own consumers
+        // and the shared adapter, not the inheritance graph.
+        String base = this.plugins.cacheVersion();
+        String version = inputVersion(base, sources);
+        String adapterVersion = external.isEmpty() ? version : inputVersion(base, fingerprints);
+        CacheFile generated = generatedCache(this.environment.getGeneratedJarPath(), adapterVersion);
+
+        Map<TransformableJar, CacheFile> caches = new HashMap<>();
         List<TransformableJar> pending = new ArrayList<>();
-        for (TransformableJar jar : jars) {
-            if (!jar.cacheFile().isUpToDate()) {
+        for (int i = 0; i < jars.size(); i++) {
+            var jar = jars.get(i);
+            CacheFile cache = TransformerUtil.getCached(null, jar.modPath().path(),
+                    version + "," + fingerprints.get(i), generated);
+            caches.put(jar, cache);
+            if (!cache.isUpToDate()) {
                 pending.add(jar);
             }
-            inputLibs.add(jar.input().toPath());
         }
 
         var results = pending.isEmpty()
                 ? Map.<TransformableJar, AuditTrail>of()
-                : transformJars(jars, pending, inputLibs);
+                : transformJars(caches, pending, inputLibs, generated, external);
         // Discovery order must not depend on which mods were cached.
         return jars.stream()
                 .map(jar -> new TransformedFabricModPath(jar.input().toPath(), jar.modPath(), results.get(jar)))
                 .toList();
     }
 
-    public TransformableJar cacheTransformableJar(Path path, boolean nested, @Nullable LoaderModMetadata discovered)
+    static String inputVersion(String version, List<String> inputs) {
+        var producers = Hashing.sha256().newHasher();
+        for (String input : inputs) {
+            producers.putString(input, StandardCharsets.UTF_8);
+        }
+        return version + ",producers=" + producers.hash();
+    }
+
+    static CacheFile generatedCache(Path path, String version) throws IOException {
+        CacheFile generated = TransformerUtil.getCached(null, path, version);
+        if (!generated.isUpToDate()) {
+            generated.discard();
+        }
+        return generated;
+    }
+
+    static String inputFingerprint(String digest, Collection<String> refmaps, List<Path> libs,
+            Map<String, String> external) throws IOException {
+        if (refmaps.isEmpty()) {
+            return digest;
+        }
+        var hash = Hashing.sha256().newHasher().putString(digest, StandardCharsets.UTF_8);
+        for (String name : refmaps) {
+            if (!external.containsKey(name)) {
+                external.put(name, RefmapRemapper.findRefmapOnClasspath(name, libs));
+            }
+            String content = external.get(name);
+            hash.putInt(name.length()).putString(name, StandardCharsets.UTF_8);
+            hash.putInt(content == null ? -1 : content.length());
+            if (content != null) {
+                hash.putString(content, StandardCharsets.UTF_8);
+            }
+        }
+        return hash.hash().toString();
+    }
+
+    public TransformableJar readTransformableJar(Path path, boolean nested, @Nullable LoaderModMetadata discovered)
             throws IOException {
         // NestedJars stores each artifact under its digest, independent of the containing mod.
         String prefix = nested ? path.getParent().getFileName().toString().substring(0, 12) + "-" : "";
@@ -98,13 +152,11 @@ public final class JarTransformer {
 
         FabricModFileMetadata metadata = FabricJarReader.readModMetadata(input, this.environment, discovered);
         FabricModPath modPath = new FabricModPath(output, metadata);
-        TransformerUtil.CacheFile cacheFile = TransformerUtil.getCached(input.toPath(), output,
-                this.plugins.cacheVersion(), this.generated);
-        return new TransformableJar(input, modPath, cacheFile);
+        return new TransformableJar(input, modPath);
     }
 
-    private Map<TransformableJar, AuditTrail> transformJars(List<TransformableJar> jars,
-            List<TransformableJar> pending, List<Path> libs) {
+    private Map<TransformableJar, AuditTrail> transformJars(Map<TransformableJar, CacheFile> caches,
+            List<TransformableJar> pending, List<Path> libs, CacheFile generated, Map<String, String> external) {
         Stopwatch stopwatch = Stopwatch.createStarted();
         ClassLookup cleanLookup = this.environment.getCleanClassLookup();
         TransformProgressMeter progress = this.environment.createProgressMeter("[Connector] Transforming Jars",
@@ -118,8 +170,10 @@ public final class JarTransformer {
                 ExecutorService executor = Executors.newFixedThreadPool(parallelJars)) {
             this.environment.setGlobalBytecodeLoader(name -> provider.getClassBytes(name.replace('.', '/'))
                     .orElseThrow(() -> new ClassNotFoundException(name)));
+            var inputs = caches.keySet().stream()
+                    .filter(jar -> !jar.modPath().metadata().generated()).map(TransformableJar::input);
             var instance = new JarTransformInstance(this.environment, provider, cleanLookup, libs, this.plugins,
-                    this.generated, processors / parallelJars);
+                    generated, external, inputs, processors / parallelJars);
 
             List<Callable<AuditTrail>> tasks = pending.stream()
                     .<Callable<AuditTrail>>map(jar -> () -> {
@@ -150,13 +204,14 @@ public final class JarTransformer {
             instance.saveAuditReport();
             // The generator carries existing classes forward. A partial rebuild can change the
             // shared jar's digest, so cached consumers also need the new stamp.
-            for (var jar : jars) {
-                if (jar.cacheFile().isUpToDate() && !this.generated.isUpToDate()) {
+            for (var entry : caches.entrySet()) {
+                var cache = entry.getValue();
+                if (cache.isUpToDate() && !generated.isUpToDate()) {
                     continue;
                 }
-                var audit = results.get(jar);
+                var audit = results.get(entry.getKey());
                 if (audit == null || !audit.hasFailingMixins()) {
-                    jar.cacheFile().save();
+                    cache.save();
                 }
             }
 
@@ -199,11 +254,18 @@ public final class JarTransformer {
     public record TransformedFabricModPath(Path input, FabricModPath output, @Nullable AuditTrail auditTrail) {
     }
 
-    public record TransformableJar(File input, FabricModPath modPath, TransformerUtil.CacheFile cacheFile) {
+    public record TransformableJar(File input, FabricModPath modPath) {
         @Nullable
         AuditTrail transform(JarTransformInstance instance) throws IOException {
-            Files.deleteIfExists(this.modPath.path());
-            return instance.transformJar(this.input, this.modPath.path(), this.modPath.metadata());
+            Path output = this.modPath.path();
+            Path temporary = Files.createTempFile(output.getParent(), "transform-", ".jar");
+            try {
+                var audit = instance.transformJar(this.input, temporary, this.modPath.metadata());
+                TransformerUtil.replace(temporary, output);
+                return audit;
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
         }
     }
 }

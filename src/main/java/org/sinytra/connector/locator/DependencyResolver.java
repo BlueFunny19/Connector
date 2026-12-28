@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.google.common.base.Suppliers;
@@ -27,6 +28,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
+import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FMLModMetadata;
@@ -44,9 +46,11 @@ import org.slf4j.Logger;
 
 import net.neoforged.fml.ModLoadingException;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.locating.IModFile;
 
 import org.sinytra.connector.ConnectorEarlyLoader;
+import org.sinytra.connector.transformer.DependencyConfiguration;
 import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
 
 public final class DependencyResolver {
@@ -57,15 +61,34 @@ public final class DependencyResolver {
             .memoize(() -> loadConfigFile("fabric_loader_dependencies.json",
                     () -> new DependencyOverrides(FMLPaths.CONFIGDIR.get())));
 
-    static List<TransformableJar> resolveDependencies(Map<String, TransformableJar> jars,
+    record Selection(List<TransformableJar> jars, Set<String> ids) {
+    }
+
+    static Selection resolveDependencies(Map<String, TransformableJar> jars,
             Map<String, ModOrigin> origins, Collection<IModFile> loadedMods,
+            Map<IModFile, FabricModsDiscoverer.Source> nativeOrigins,
             List<FabricModsDiscoverer.Candidate> disabled) {
         var candidates = createCandidates(jars, origins);
 
-        Stream<ModCandidateImpl> forgeCandidates = loadedMods.stream()
+        var nativeMods = loadedMods.stream()
                 .flatMap(modFile -> modFile.getModFileInfo() != null ? modFile.getModInfos().stream() : Stream.empty())
-                .map(modInfo -> ModCandidateImpl.createPlain(List.of(modInfo.getOwningFile().getFile().getFilePath()),
-                        new BuiltinMetadataWrapper(new FMLModMetadata(modInfo)), false, List.of()));
+                .toList();
+        var installed = nativeMods.stream().map(IModInfo::getModId).collect(Collectors.toSet());
+        Stream<ModCandidateImpl> forgeCandidates = nativeMods.stream().map(mod -> {
+            var file = mod.getOwningFile().getFile();
+            var metadata = nativeMetadata(mod, installed);
+            var source = nativeOrigins.get(file);
+            if (source == null) {
+                return ModCandidateImpl.createPlain(List.of(file.getFilePath()), metadata, false, List.of());
+            }
+
+            var parent = candidates.get(jars.get(source.origin().getParentModId()));
+            var child = ModCandidateImpl.createNested(source.origin().getParentSubLocation(), source.path(), metadata,
+                    List.of());
+            child.addParent(parent);
+            parent.getNestedMods().add(child);
+            return child;
+        });
         Stream<ModCandidateImpl> builtinCandidates = Stream
                 .of(createJavaMod(), createFabricLoaderMod(), createMixinExtrasMod(loadedMods))
                 .filter(Objects::nonNull);
@@ -82,11 +105,52 @@ public final class DependencyResolver {
                     .filter(Objects::nonNull)
                     .toList();
             LOGGER.info("Dependency resolution found {} candidates to load", candidateJars.size());
-            return candidateJars;
+            return new Selection(candidateJars,
+                    resolved.stream().map(ModCandidateImpl::getId).collect(Collectors.toSet()));
         } catch (ModResolutionException e) {
             throw new ModLoadingException(
                     ConnectorEarlyLoader.createLoadingIssue(e, "{0}", false, e.getMessage().replace("\t", "  ")));
         }
+    }
+
+    static Set<String> missingParents(FabricModsDiscoverer.Result scan, DependencyConfiguration dependencies) {
+        var unavailable = new HashSet<String>();
+        for (var mod : scan.mods()) {
+            if (!mod.source().nested()) {
+                continue;
+            }
+            for (var dep : mod.metadata().getDependencies()) {
+                if (dep.getKind() != ModDependency.Kind.DEPENDS) {
+                    continue;
+                }
+                String id = dep.getModId();
+                if (id.equals("java") || id.equals("fabricloader") || id.equals(MIXINEXTRAS_MODID)
+                        || dependencies.knownMods().contains(id) || dependencies.findAlternative(id) != null) {
+                    continue;
+                }
+                // Loader can soften a legacy dependency disabled for the current environment.
+                if (mod.metadata().getSchemaVersion() < 2 && scan.disabled().stream()
+                        .anyMatch(other -> other.metadata().getId().equals(id)
+                                && dep.matches(other.metadata().getVersion()))) {
+                    continue;
+                }
+                unavailable.add(mod.id());
+                break;
+            }
+        }
+        return unavailable;
+    }
+
+    private static BuiltinMetadataWrapper nativeMetadata(IModInfo mod, Set<String> installed) {
+        var metadata = new FMLModMetadata(mod);
+        // Match FabricLoaderImpl.addFmlMods: an alias cannot displace a real native ID or its version.
+        var aliases = metadata.getProvides().stream().filter(id -> !installed.contains(id)).toList();
+        return new BuiltinMetadataWrapper(metadata) {
+            @Override
+            public Collection<String> getProvides() {
+                return aliases;
+            }
+        };
     }
 
     private static Map<String, Set<ModCandidateImpl>> disabledCandidates(

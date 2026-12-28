@@ -14,6 +14,7 @@ public record FabricModFileMetadata(
         Collection<String> visibleMixinConfigs,
         Collection<String> mixinConfigs,
         Set<String> refmaps,
+        Set<String> externalRefmaps,
         Set<String> mixinPackages,
         Set<String> mixinClasses,
         @Nullable Set<String> transformMixinClasses,

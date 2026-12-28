@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -61,12 +62,14 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
                     MixinLaunchPluginLegacy.class, "transformerLoader", ILaunchPluginService.ITransformerLoader.class));
 
     private final Collection<IModFile> loadedModFiles;
+    private final Map<String, String> providers;
     private final DependencyConfiguration dependencies;
     private final Set<Path> outputs = new HashSet<>();
 
-    public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles, Collection<String> knownMods) {
+    public ConnectorTransformerEnvironment(Collection<IModFile> loadedModFiles, Map<String, String> providers) {
         this.loadedModFiles = loadedModFiles;
-        this.dependencies = new DependencyConfiguration(knownMods,
+        this.providers = providers;
+        this.dependencies = new DependencyConfiguration(providers.keySet(),
                 ConnectorConfig.INSTANCE.get().globalModAliases().asMap());
     }
 
@@ -115,7 +118,7 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     @Override
     public LoaderModMetadata wrapModMetadata(LoaderModMetadata metadata) {
-        return new ConnectorFabricModMetadata(metadata, this.dependencies);
+        return new ConnectorFabricModMetadata(metadata, this.dependencies, this.providers);
     }
 
     @Override
@@ -125,7 +128,6 @@ public class ConnectorTransformerEnvironment implements TransformerEnvironment {
 
     @Override
     public Path createCachedJarPath(String name) throws IOException {
-        Files.createDirectories(ConnectorUtil.CONNECTOR_FOLDER);
         // Additional mod directories can contain different jars with the same filename.
         // Reserve destinations during discovery, before the worker threads start writing.
         Path output = ConnectorUtil.CONNECTOR_FOLDER.resolve(name + MAPPED_SUFFIX + ".jar");

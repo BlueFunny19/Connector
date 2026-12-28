@@ -59,7 +59,8 @@ class MappingAwareReferenceMapperTest {
                     """);
         }
 
-        var result = RefmapRemapper.processRefmaps(input, List.of(name), MAPPER, List.of(input, invalid, library));
+        var content = RefmapRemapper.findRefmapOnClasspath(name, List.of(input, invalid, library));
+        var result = RefmapRemapper.processRefmaps(input, List.of(name), MAPPER, Map.of(name, content));
         Files.delete(library);
 
         var holder = new ConnectorRefmapHolder(result.merged(), result.files());

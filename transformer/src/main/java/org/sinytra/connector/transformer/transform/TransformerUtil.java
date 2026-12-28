@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 
 import com.google.common.hash.Hashing;
@@ -61,8 +63,16 @@ public final class TransformerUtil {
         }
     }
 
-    private static String digest(Path path) throws IOException {
+    public static String digest(Path path) throws IOException {
         return MoreFiles.asByteSource(path).hash(Hashing.sha256()).toString();
+    }
+
+    public static void replace(Path temporary, Path output) throws IOException {
+        try {
+            Files.move(temporary, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(temporary, output, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     public static void cache(@Nullable Path input, Path output, ServiceRunner action, String cacheVersion) {
@@ -124,8 +134,14 @@ public final class TransformerUtil {
         public void save() throws IOException {
             if (CACHE_ENABLED) {
                 String hash = digest(this.output);
-                Files.write(stampPath(), stamp(hash));
-                this.outputChecksum = hash;
+                Path temporary = Files.createTempFile(this.output.toAbsolutePath().getParent(), "stamp-", ".tmp");
+                try {
+                    Files.write(temporary, stamp(hash));
+                    replace(temporary, stampPath());
+                    this.outputChecksum = hash;
+                } finally {
+                    Files.deleteIfExists(temporary);
+                }
             }
         }
     }

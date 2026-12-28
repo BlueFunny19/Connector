@@ -4,26 +4,23 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.jar.Attributes;
 import java.util.stream.Collectors;
 
 import com.google.common.collect.ImmutableMultimap;
 import com.mojang.logging.LogUtils;
-import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
-import cpw.mods.jarhandling.JarMetadata;
 import cpw.mods.jarhandling.SecureJar;
 import cpw.mods.modlauncher.Launcher;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
-import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.slf4j.Logger;
 
 import net.neoforged.fml.ModLoadingException;
@@ -41,10 +38,10 @@ import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.locator.filter.ForgeModPackageFilter;
 import org.sinytra.connector.locator.filter.SplitPackageMerger;
 import org.sinytra.connector.locator.transform.ConnectorTransformerEnvironment;
+import org.sinytra.connector.transformer.DependencyConfiguration;
 import org.sinytra.connector.transformer.jar.JarTransformer;
 import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
 import org.sinytra.connector.transformer.jar.JarTransformer.TransformedFabricModPath;
-import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 import org.sinytra.connector.util.ConnectorConfig;
 import org.sinytra.connector.util.ConnectorUtil;
 import org.sinytra.connector.util.PriorityModLoadingException;
@@ -115,28 +112,49 @@ public class ConnectorLocator implements IDependencyLocator {
             files.add(file);
         }
 
-        var installed = NestedLibraries.providedIds(files);
         var attributes = ModFileDiscoveryAttributes.DEFAULT.withDependencyLocator(this);
-        FabricModsDiscoverer.Result scan;
-        try (var libraries = new NestedLibraries(pipeline, attributes, installed)) {
-            scan = FabricModsDiscoverer.scan(installed, ConnectorUtil.CONNECTOR_FOLDER.resolve("temp"), libraries);
-            libraries.register(files);
+        try (var nested = new NestedLibraries(pipeline, attributes, files, bootModules())) {
+            var scan = FabricModsDiscoverer.scan(ConnectorUtil.CONNECTOR_FOLDER.resolve("temp"), nested);
+            loadCandidates(scan, nested, files, pipeline);
         }
+    }
 
-        var candidates = scan.mods();
-        Set<String> knownMods = NestedLibraries.providedIds(files);
+    private static Map<String, String> providers(List<IModFile> files,
+            Collection<FabricModsDiscoverer.Candidate> candidates) {
+        var providers = NestedLibraries.providers(files);
         for (var candidate : candidates) {
-            knownMods.add(candidate.id());
-            knownMods.add(candidate.metadata().getId());
-            knownMods.addAll(candidate.metadata().getProvides());
+            String id = candidate.id();
+            providers.put(id, id);
+            providers.put(candidate.metadata().getId(), id);
+            candidate.metadata().getProvides().forEach(alias -> providers.putIfAbsent(alias, id));
         }
 
-        var environment = new ConnectorTransformerEnvironment(files, knownMods);
+        return providers;
+    }
+
+    private void loadCandidates(FabricModsDiscoverer.Result scan, NestedLibraries nested, List<IModFile> files,
+            IDiscoveryPipeline pipeline) throws IOException {
+        var candidates = scan.mods();
+        var nativeOrigins = nested.stage(files);
+        var providers = providers(files, candidates);
+        // An optional parent without a required dependency can never supply a native child.
+        // Drop only those proven absences before real IDs mask alternate providers.
+        if (nativeOrigins.values().stream().anyMatch(source -> source.depth() > 1)) {
+            var dependencies = new DependencyConfiguration(providers.keySet(),
+                    ConnectorConfig.INSTANCE.get().globalModAliases().asMap());
+            var missing = DependencyResolver.missingParents(scan, dependencies);
+            if (files.removeIf(file -> nativeOrigins.containsKey(file)
+                    && missing.contains(nativeOrigins.get(file).origin().getParentModId()))) {
+                providers = providers(files, candidates);
+            }
+        }
+        var environment = new ConnectorTransformerEnvironment(files, providers);
         // Register only the replacements used by the resolver. Registering a real mod ID as
         // another mod's alias would make Fabric reject both as duplicate providers.
         var aliases = ImmutableMultimap.<String, String>builder();
-        environment.getDependencyConfiguration().activeAliases()
-                .forEach((alias, provider) -> aliases.put(FabricMetadataTransformer.normalizeModId(provider), alias));
+        for (var entry : environment.getDependencyConfiguration().activeAliases().entrySet()) {
+            aliases.put(providers.get(entry.getValue()), entry.getKey());
+        }
         FabricLoaderImpl.INSTANCE.aliasMods(aliases.build());
 
         if (candidates.isEmpty()) {
@@ -146,26 +164,25 @@ public class ConnectorLocator implements IDependencyLocator {
         var transformer = new JarTransformer(environment);
         Map<String, TransformableJar> jars = new LinkedHashMap<>();
         Map<String, ModOrigin> origins = new HashMap<>();
-        Set<IModFile> superseded = new HashSet<>();
         Set<Path> pluginLibraries = new HashSet<>();
-        Set<String> bootModules = bootModules();
 
         for (var candidate : candidates) {
             var source = candidate.source();
-            var jar = transformer.cacheTransformableJar(source.path(), source.nested(), candidate.metadata());
-            if (preferInstalledLibrary(jar, files, bootModules, superseded, pluginLibraries)) {
-                continue;
+            var jar = transformer.readTransformableJar(source.path(), source.nested(), candidate.metadata());
+            if (nested.isPlugin(candidate.id())) {
+                pluginLibraries.add(jar.modPath().path());
             }
 
             jars.put(candidate.id(), jar);
             origins.put(candidate.id(), source.origin());
         }
 
-        var selected = DependencyResolver.resolveDependencies(jars, origins, files, scan.disabled());
+        var selected = DependencyResolver.resolveDependencies(jars, origins, files, nativeOrigins, scan.disabled());
+        nested.register(files, selected.ids());
         List<Path> libraries = files.stream()
                 .map(file -> file.getSecureJar().getRootPath())
                 .toList();
-        var transformed = transformer.transform(selected, libraries);
+        var transformed = transformer.transform(selected.jars(), libraries);
 
         var failing = transformed.stream()
                 .filter(jar -> jar.auditTrail() != null && jar.auditTrail().hasFailingMixins())
@@ -178,7 +195,7 @@ public class ConnectorLocator implements IDependencyLocator {
         }
 
         var paths = transformed.stream().map(TransformedFabricModPath::output).toList();
-        var safePaths = SplitPackageMerger.mergeSplitPackages(paths, files, superseded, pluginLibraries);
+        var safePaths = SplitPackageMerger.mergeSplitPackages(paths, files, nested.superseded(), pluginLibraries);
         for (var path : safePaths) {
             String id = path.metadata().modMetadata().getId();
             IModFile file = createConnectorModFile(path);
@@ -200,64 +217,6 @@ public class ConnectorLocator implements IDependencyLocator {
                 .flatMap(layer -> layer.modules().stream())
                 .map(Module::getName)
                 .collect(Collectors.toSet());
-    }
-
-    private static boolean preferInstalledLibrary(TransformableJar jar, List<IModFile> files,
-            Set<String> bootModules, Set<IModFile> superseded, Set<Path> pluginLibraries) throws IOException {
-        var metadata = jar.modPath().metadata();
-        var mod = metadata.modMetadata();
-        String moduleName;
-        if (metadata.generated()) {
-            // Only Java libraries keep their module identity. Reading a full descriptor from
-            // a Fabric mod can fail on packages that will be removed during transformation.
-            try (var contents = JarContents.of(jar.input().toPath())) {
-                moduleName = JarMetadata.from(contents).name();
-            }
-            if (bootModules.contains(moduleName)) {
-                return true;
-            }
-        } else {
-            moduleName = mod.getId();
-        }
-
-        List<IModFile> matches = files.stream()
-                .filter(file -> file.getModInfos().isEmpty())
-                .filter(file -> file.getSecureJar().name().equals(mod.getId())
-                        || file.getSecureJar().name().equals(moduleName))
-                .toList();
-        if (matches.isEmpty()) {
-            return false;
-        }
-
-        // FML 4 uses the manifest version when choosing between libraries with the same module name.
-        String version = metadata.generated()
-                ? metadata.manifestAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION)
-                : mod.getVersion().getFriendlyString();
-        if (version == null) {
-            return true;
-        }
-
-        var proposed = new DefaultArtifactVersion(version);
-        boolean plugin = false;
-        for (var file : matches) {
-            var manifest = file.getSecureJar().moduleDataProvider().getManifest();
-            String existing = manifest.getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
-            if (existing != null && new DefaultArtifactVersion(existing).compareTo(proposed) >= 0) {
-                return true;
-            }
-            plugin |= file.getType() == IModFile.Type.LIBRARY;
-        }
-
-        if (plugin) {
-            if (!metadata.generated()) {
-                return true;
-            }
-            // Replacing a plugin dependency in the game layer would hide it from its native language loader.
-            pluginLibraries.add(jar.modPath().path());
-        } else {
-            superseded.addAll(matches);
-        }
-        return false;
     }
 
     private IModFile createConnectorModFile(SplitPackageMerger.FilteredModPath modPath) {

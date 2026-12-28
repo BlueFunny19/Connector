@@ -16,9 +16,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
 import com.mojang.logging.LogUtils;
+import cpw.mods.jarhandling.JarContents;
+import cpw.mods.jarhandling.JarMetadata;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
@@ -58,7 +62,26 @@ final class FabricModsDiscoverer {
         }
     }
 
-    record Candidate(Source source, LoaderModMetadata metadata) {
+    record Candidate(Source source, LoaderModMetadata metadata, @Nullable String libraryModule,
+            @Nullable String libraryVersion) {
+        static Candidate read(Source source) throws IOException {
+            try (var jar = new JarFile(source.path().toFile(), false)) {
+                var metadata = FabricJarReader.readMetadata(jar, DependencyResolver.VERSION_OVERRIDES,
+                        DependencyResolver.DEPENDENCY_OVERRIDES.get(), null);
+                var manifest = jar.getManifest();
+                var attributes = manifest == null ? new Attributes() : manifest.getMainAttributes();
+                if (!FabricJarReader.isGeneratedLibraryJarMetadata(attributes, metadata)) {
+                    return new Candidate(source, metadata, null, null);
+                }
+
+                // Only generated Java libraries retain their original module identity.
+                try (var contents = JarContents.of(source.path())) {
+                    return new Candidate(source, metadata, JarMetadata.from(contents).name(),
+                            attributes.getValue(Attributes.Name.IMPLEMENTATION_VERSION));
+                }
+            }
+        }
+
         String id() {
             return FabricMetadataTransformer.normalizeModId(metadata.getId());
         }
@@ -70,7 +93,7 @@ final class FabricModsDiscoverer {
     private FabricModsDiscoverer() {
     }
 
-    static Result scan(Set<String> loadedIds, Path directory, NestedLibraries libraries) throws IOException {
+    static Result scan(Path directory, NestedLibraries libraries) throws IOException {
         List<Source> pending = new ArrayList<>();
         for (Path path : findSources()) {
             pending.add(new Source(path, new ModOriginImpl(List.of(path)), 0, null));
@@ -97,16 +120,14 @@ final class FabricModsDiscoverer {
                     ConnectorEarlyLoader.addConnectorModPath(path);
                 }
 
-                var metadata = FabricJarReader.readMetadata(path, DependencyResolver.VERSION_OVERRIDES,
-                        DependencyResolver.DEPENDENCY_OVERRIDES.get());
-                var candidate = new Candidate(source, metadata);
+                var candidate = Candidate.read(source);
                 String id = candidate.id();
-                if (ConnectorUtil.DISABLED_MODS.contains(id) || loadedIds.contains(id)) {
+                if (ConnectorUtil.DISABLED_MODS.contains(id) || libraries.isInstalled(id)) {
                     LOGGER.debug(SCAN, "Skipping Fabric mod {} in {}", id, path);
                     continue;
                 }
 
-                if (!metadata.loadsInEnvironment(environment)) {
+                if (!candidate.metadata().loadsInEnvironment(environment)) {
                     // Loader still checks the version of a disabled dependency, but never expands its children.
                     disabled.add(candidate);
                     continue;
@@ -142,28 +163,34 @@ final class FabricModsDiscoverer {
         // A nested upgrade can remove another upgrade and bring its previous parent back.
         // Keep the children of every expanded copy until their owners have settled.
         Set<Map<String, Candidate>> seen = new HashSet<>();
+        var order = candidates.keySet().stream().sorted().toList();
         while (seen.add(Map.copyOf(selected))) {
             Set<String> nativeIds = libraries.select(selected);
             boolean changed = false;
-            for (var entry : candidates.entrySet()) {
-                String id = entry.getKey();
-                if (nativeIds.contains(id)) {
-                    changed |= selected.remove(id) != null;
-                    continue;
+            for (String id : order) {
+                var winner = nativeIds.contains(id)
+                        ? null
+                        : candidates.get(id).stream()
+                                .filter(candidate -> candidate.source().hasActiveParent(selected))
+                                .reduce(FabricModsDiscoverer::prefer)
+                                .orElse(null);
+                if (winner != null && libraries.preferInstalled(winner)) {
+                    winner = null;
                 }
 
-                var winner = entry.getValue().stream()
-                        .filter(candidate -> candidate.source().hasActiveParent(selected))
-                        .reduce(FabricModsDiscoverer::prefer)
-                        .orElse(null);
-
-                if (selected.get(id) != winner) {
-                    changed = true;
-                    if (winner == null) {
-                        selected.remove(id);
-                    } else {
-                        selected.put(id, winner);
-                    }
+                var previous = selected.get(id);
+                if (previous == winner) {
+                    continue;
+                }
+                changed = true;
+                if (winner == null) {
+                    selected.remove(id);
+                } else {
+                    selected.put(id, winner);
+                }
+                // A displaced parent's libraries cannot displace the next parent in this round.
+                if (previous != null) {
+                    break;
                 }
             }
 

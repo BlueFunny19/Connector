@@ -6,11 +6,15 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.google.common.base.Stopwatch;
 import com.mojang.logging.LogUtils;
@@ -55,7 +59,7 @@ public class JarTransformInstance {
     private final BytecodeFixerUpperFrontend bfu;
     private final MixinAwareEnhancedRemapper enhancedRemapper;
     private final ClassLookup cleanClassLookup;
-    private final List<Path> libs;
+    private final Map<String, String> externalRefmaps;
     private final Set<String> namespaces;
     private final AuditTrail auditTrail;
     private final TransformerEnvironment environment;
@@ -64,7 +68,8 @@ public class JarTransformInstance {
 
     JarTransformInstance(TransformerEnvironment environment, ClassProvider classProvider,
             ClassLookup cleanClassLookup, List<Path> libs, PluginManager plugins,
-            TransformerUtil.CacheFile generated, int workers) {
+            TransformerUtil.CacheFile generated, Map<String, String> externalRefmaps, Stream<File> inputs, int workers)
+            throws IOException {
         this.workers = workers;
         this.plugins = plugins;
         this.environment = environment;
@@ -82,12 +87,32 @@ public class JarTransformInstance {
         this.enhancedRemapper = new MixinAwareEnhancedRemapper(intermediaryClassProvider, mappingFile,
                 flatMappings, s -> {
                 });
+        prepareHierarchy(this.enhancedRemapper, inputs);
         this.cleanClassLookup = cleanClassLookup;
         this.bfu = new BytecodeFixerUpperFrontend(this.cleanClassLookup, MixinClassLookup.INSTANCE, this.environment,
                 generated);
-        this.libs = libs;
+        this.externalRefmaps = externalRefmaps;
         this.namespaces = findNamespaces(libs);
         this.auditTrail = AuditTrail.create();
+    }
+
+    // The optimized transformer bypasses ART's built-in renaming transformer. Prepare the whole
+    // input hierarchy once before any of the per-jar workers can write an implementation.
+    static void prepareHierarchy(MixinAwareEnhancedRemapper remapper, Stream<File> inputs) throws IOException {
+        var classes = new ArrayList<String>();
+        for (var files = inputs.iterator(); files.hasNext();) {
+            try (var jar = new JarFile(files.next(), false)) {
+                var entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName();
+                    if (name.endsWith(".class") && !name.startsWith("META-INF/")
+                            && !name.startsWith("assets/") && !name.startsWith("data/")) {
+                        classes.add(name.substring(0, name.length() - ".class".length()));
+                    }
+                }
+            }
+        }
+        remapper.prepare(classes.stream());
     }
 
     private static Set<String> findNamespaces(List<Path> libraries) {
@@ -131,7 +156,7 @@ public class JarTransformInstance {
 
         MappingResolverImpl resolver = FabricLoaderImpl.INSTANCE.getMappingResolver();
         RefmapRemapper.RefmapFiles refmap = RefmapRemapper.processRefmaps(input.toPath(), metadata.refmaps(),
-                this.remapper, this.libs);
+                this.remapper, this.externalRefmaps);
 
         AuditTrail jarTrail = AuditTrail.create();
         ConnectorRefmapHolder refmapHolder = new ConnectorRefmapHolder(refmap.merged(), refmap.files());

@@ -33,10 +33,18 @@ import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 public class ConnectorFabricModMetadata implements LoaderModMetadata {
     private final LoaderModMetadata wrapped;
     private final String normalModid;
+    private final Set<String> provides;
 
-    public ConnectorFabricModMetadata(LoaderModMetadata wrapped, DependencyConfiguration dependencies) {
+    public ConnectorFabricModMetadata(LoaderModMetadata wrapped, DependencyConfiguration dependencies,
+            Map<String, String> providers) {
         this.wrapped = wrapped;
         this.normalModid = FabricMetadataTransformer.normalizeModId(wrapped.getId());
+        var aliases = new HashSet<>(wrapped.getProvides());
+        aliases.add(wrapped.getId());
+        aliases.addAll(FabricLoaderImpl.INSTANCE.getModAliases(this.normalModid));
+        // Never enter the solver as a second provider of an installed real ID.
+        aliases.removeIf(id -> id.equals(providers.get(id)));
+        this.provides = Set.copyOf(aliases);
         applyAliases(dependencies);
     }
 
@@ -146,18 +154,7 @@ public class ConnectorFabricModMetadata implements LoaderModMetadata {
 
     @Override
     public Collection<String> getProvides() {
-        Set<String> provides = new HashSet<>(this.wrapped.getProvides());
-        String normalized = getId();
-        // Remove normalized modid from provided ids to prevent duplicates
-        provides.addAll(FabricLoaderImpl.INSTANCE.getModAliases(normalized));
-        provides.remove(normalized);
-        // If we modified the modid, provide the original
-        String original = this.wrapped.getId();
-        if (!normalized.equals(original)) {
-            // Add original modid to mod lookup
-            provides.add(original);
-        }
-        return provides;
+        return this.provides;
     }
 
     @Override

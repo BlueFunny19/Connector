@@ -30,7 +30,7 @@ public final class RefmapRemapper {
     }
 
     public static RefmapFiles processRefmaps(Path input, Collection<String> refmaps,
-            MappingAwareReferenceMapper remapper, List<Path> libs) throws IOException {
+            MappingAwareReferenceMapper remapper, Map<String, String> external) throws IOException {
         MappingAwareReferenceMapper.SimpleRefmap results = new MappingAwareReferenceMapper.SimpleRefmap(Map.of(),
                 Map.of());
         Map<String, MappingAwareReferenceMapper.SimpleRefmap> refmapFiles = new HashMap<>();
@@ -39,7 +39,7 @@ public final class RefmapRemapper {
                 Path refmapPath = fs.getPath(refmap);
                 String data = Files.isRegularFile(refmapPath)
                         ? Files.readString(refmapPath)
-                        : findRefmapOnClasspath(refmap, input, libs);
+                        : external.get(refmap);
                 if (data != null) {
                     MappingAwareReferenceMapper.SimpleRefmap remapped = remapRefmapInPlace(data, remapper);
                     refmapFiles.put(refmap, remapped);
@@ -53,12 +53,8 @@ public final class RefmapRemapper {
     }
 
     @Nullable
-    private static String findRefmapOnClasspath(String resource, Path exclude, List<Path> libs) {
+    public static String findRefmapOnClasspath(String resource, List<Path> libs) {
         for (Path lib : libs) {
-            if (lib.equals(exclude)) {
-                continue;
-            }
-
             try {
                 if (Files.isDirectory(lib)) {
                     Path path = lib.resolve(resource).normalize();

@@ -9,6 +9,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.google.common.io.MoreFiles;
+import com.google.common.io.RecursiveDeleteOption;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,11 +37,21 @@ public final class PortableTransformerFrontend {
 
         MixinBootstrap.init();
         Files.createDirectories(outputDir);
-        Path tempDir = outputDir.resolve("temp");
         var workspace = new ProbeWorkspace(outputDir, sources, cleanPath, classPath);
         var environment = new PortableRuntimeEnvironment(workspace, cleanPath, gameVersion);
         var transformer = new JarTransformer(environment);
 
+        // A previous run's extracted file may now be an explicit source or classpath input.
+        Path tempDir = Files.createTempDirectory(outputDir, "probe-");
+        try {
+            return analyze(sources, primarySource, classPath, transformer, tempDir);
+        } finally {
+            MoreFiles.deleteRecursively(tempDir, RecursiveDeleteOption.ALLOW_INSECURE);
+        }
+    }
+
+    private static TransformOutput analyze(List<Path> sources, Path primarySource, List<Path> classPath,
+            JarTransformer transformer, Path tempDir) throws IOException {
         List<Path> libraries = new ArrayList<>(classPath);
         List<TransformableJar> candidates = discover(sources, tempDir, libraries, transformer);
         String primaryId = candidates.stream()
@@ -95,7 +107,7 @@ public final class PortableTransformerFrontend {
                 continue;
             }
 
-            var jar = transformer.cacheTransformableJar(path, !sources.contains(path), null);
+            var jar = transformer.readTransformableJar(path, !sources.contains(path), null);
             candidates.add(jar);
             var entries = jar.modPath().metadata().modMetadata().getJars();
             queued.addAll(NestedJars.extractDeclared(path, entries, tempDir).values());

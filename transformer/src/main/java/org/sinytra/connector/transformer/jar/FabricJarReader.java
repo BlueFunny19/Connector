@@ -7,8 +7,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -43,14 +43,7 @@ public class FabricJarReader {
     private static final String LOOM_GENERATED_PROPERTY = "fabric-loom:generated";
     private static final String LOOM_REMAP_ATTRIBUTE = "Fabric-Loom-Remap";
 
-    public static LoaderModMetadata readMetadata(Path path, VersionOverrides versions, DependencyOverrides overrides)
-            throws IOException {
-        try (var jar = new JarFile(path.toFile(), false)) {
-            return readMetadata(jar, versions, overrides, null);
-        }
-    }
-
-    private static LoaderModMetadata readMetadata(JarFile jar, VersionOverrides versions, DependencyOverrides overrides,
+    public static LoaderModMetadata readMetadata(JarFile jar, VersionOverrides versions, DependencyOverrides overrides,
             @Nullable DependencyConfiguration dependencies) throws IOException {
         try (var stream = jar.getInputStream(jar.getJarEntry(TransformerUtil.FABRIC_MOD_JSON))) {
             return ModMetadataParser.parseMetadata(preProcessMetadata(stream, dependencies), jar.getName(),
@@ -72,10 +65,11 @@ public class FabricJarReader {
             var selectedConfigs = metadata.getMixinConfigs(environment.getEnvType());
             Set<String> knownConfigs = new HashSet<>(metadata.getMixinConfigs(EnvType.CLIENT));
             knownConfigs.addAll(metadata.getMixinConfigs(EnvType.SERVER));
-            Set<String> configs = new HashSet<>(selectedConfigs);
+            // Generated mixins must go to the declared configs before any dynamically discovered fallback.
+            Set<String> configs = new LinkedHashSet<>(selectedConfigs);
             boolean containsAT = jarFile.getEntry(TransformerUtil.AT_PATH) != null;
 
-            Set<String> refmaps = new HashSet<>();
+            Set<String> refmaps = new LinkedHashSet<>();
             Set<String> mixinPackages = new HashSet<>();
             Set<String> mixinClasses = new HashSet<>();
             Set<String> transformMixinClasses = useExclusiveConfigs ? new HashSet<>() : null;
@@ -114,11 +108,19 @@ public class FabricJarReader {
                     .orElseGet(Attributes::new);
             boolean generated = isGeneratedLibraryJarMetadata(manifestAttributes, metadata);
 
+            Set<String> externalRefmaps = new LinkedHashSet<>();
+            for (String refmap : refmaps) {
+                if (jarFile.getEntry(refmap) == null) {
+                    externalRefmaps.add(refmap);
+                }
+            }
+
             return new FabricModFileMetadata(
                     metadata,
                     selectedConfigs,
                     configs,
                     refmaps,
+                    externalRefmaps,
                     mixinPackages,
                     mixinClasses,
                     transformMixinClasses,
@@ -159,7 +161,7 @@ public class FabricJarReader {
         }
     }
 
-    private static boolean isGeneratedLibraryJarMetadata(Attributes manifestAttributes, LoaderModMetadata metadata) {
+    public static boolean isGeneratedLibraryJarMetadata(Attributes manifestAttributes, LoaderModMetadata metadata) {
         CustomValue generatedValue = metadata.getCustomValue(LOOM_GENERATED_PROPERTY);
         if (generatedValue != null && generatedValue.getType() == CustomValue.CvType.BOOLEAN
                 && generatedValue.getAsBoolean()) {

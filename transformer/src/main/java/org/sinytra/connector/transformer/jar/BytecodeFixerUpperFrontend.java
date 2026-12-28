@@ -83,11 +83,18 @@ public class BytecodeFixerUpperFrontend {
     public void saveGeneratedAdapterJar() throws IOException {
         Files.createDirectories(this.generatedJarPath.getParent());
 
-        this.cacheFile.discard();
         Attributes attributes = new Attributes();
         attributes.putValue("FMLModType", "GAMELIBRARY");
-        if (this.bfu.getGenerator().save(this.generatedJarPath, attributes)) {
-            this.cacheFile.save();
+        Path temporary = Files.createTempFile(this.generatedJarPath.getParent(), "adapter-", ".tmp");
+        try {
+            if (this.bfu.getGenerator().save(temporary, attributes)) {
+                TransformerUtil.replace(temporary, this.generatedJarPath);
+                this.cacheFile.save();
+            } else {
+                this.cacheFile.discard();
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 }
