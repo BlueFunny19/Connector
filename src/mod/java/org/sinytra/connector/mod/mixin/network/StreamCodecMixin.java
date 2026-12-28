@@ -7,16 +7,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 
-// GenericPacketSplitter runs the encoder to figure out whether the packet needs splitting
-// Unfortunately, this breaks Fabric mod codecs that encode buffers, which need to have their
-// reader index reset before encoding
+import org.sinytra.connector.mod.compat.PacketSplitTrial;
+
 @Mixin(targets = "net.minecraft.network.codec.StreamCodec$1")
 public abstract class StreamCodecMixin {
-
     @Inject(method = "encode(Ljava/lang/Object;Ljava/lang/Object;)V", at = @At("HEAD"))
-    private void resetBufferOnEncode(Object buffer, Object value, CallbackInfo ci) {
-        if (value instanceof RegistryFriendlyByteBuf buf) {
-            buf.resetReaderIndex();
+    private void trackPayload(Object buffer, Object value, CallbackInfo ci) {
+        if (value instanceof RegistryFriendlyByteBuf payload) {
+            PacketSplitTrial.track(payload);
         }
     }
 }

@@ -1,21 +1,42 @@
 package org.sinytra.connectortest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.EncoderException;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
+import net.fabricmc.loader.impl.ModContainerImpl;
+import net.fabricmc.loader.impl.entrypoint.EntrypointStorage;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.HandlerNames;
+import net.minecraft.network.PacketEncoder;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.ProtocolInfoBuilder;
+import net.minecraft.network.protocol.common.ClientCommonPacketListener;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.CommonPacketTypes;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
@@ -33,6 +54,9 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.connection.ConnectionType;
+import net.neoforged.neoforge.network.filters.GenericPacketSplitter;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforgespi.locating.ForgeFeature;
 
 import org.sinytra.connectortest.mixin.FlowerPotAccessor;
@@ -55,6 +79,9 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
 
     @Override
     public void onInitializeServer() {
+        if (commonCalls != 1) {
+            throw new IllegalStateException("Fabric server ran before main");
+        }
         serverCalls++;
     }
 
@@ -64,6 +91,115 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(serverCalls == 1, "Expected exactly one dedicated server entrypoint call");
         helper.assertTrue(startedServer == helper.getLevel().getServer(), "Missing Fabric server lifecycle event");
         helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void entrypointInstances(GameTestHelper helper) throws Exception {
+        var loader = FabricLoaderImpl.INSTANCE;
+        var mod = loader.getModContainer("connector_test").orElseThrow();
+        var main = loader.getEntrypointContainers("main", ModInitializer.class).stream()
+                .filter(entry -> entry.getProvider() == mod)
+                .findFirst().orElseThrow().getEntrypoint();
+        var server = loader.getEntrypointContainers("server", DedicatedServerModInitializer.class).stream()
+                .filter(entry -> entry.getProvider() == mod)
+                .findFirst().orElseThrow().getEntrypoint();
+        var instances = loader.getModInstances("connector_test");
+        helper.assertTrue(instances.contains(main) && instances.contains(server), "Lost an initialized entrypoint");
+        helper.assertTrue(loader.getEntrypoints("main", ModInitializer.class).contains(main),
+                "Lazy and direct queries returned different instances");
+
+        var storage = new EntrypointStorage();
+        storage.addDeprecated((ModContainerImpl) mod, "net.fabricmc.loader.language.JavaLanguageAdapter",
+                ConnectorGameTest.class.getName());
+        helper.assertTrue(storage.getModInstances().get("connector_test").isEmpty(),
+                "An unused legacy entrypoint should not be instantiated");
+        helper.succeed();
+    }
+
+    private record TestPayload(CustomPacketPayload.Type<TestPayload> type, int first, int second)
+            implements
+                CustomPacketPayload {
+        TestPayload(String namespace) {
+            this(new Type<>(ResourceLocation.fromNamespaceAndPath(namespace, "connector_test")), 0, 0);
+        }
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void registeredPayloadNamespace(GameTestHelper helper) {
+        var sample = new TestPayload("minecraft");
+        helper.assertFalse(NetworkRegistry.isModdedPayload(sample), "Unregistered vanilla payload was modded");
+        helper.assertTrue(NetworkRegistry.isModdedPayload(new TestPayload("connector_test")),
+                "Ordinary modded payload was treated as vanilla");
+        PayloadTypeRegistry.playC2S().register(sample.type(), StreamCodec.unit(sample));
+        ServerPlayNetworking.registerGlobalReceiver(sample.type(), (payload, context) -> {
+            throw new AssertionError("Classification must not send a packet");
+        });
+        helper.assertTrue(NetworkRegistry.isModdedPayload(sample), "Registered Fabric payload was treated as vanilla");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void repeatablePayloadEncoding(GameTestHelper helper) {
+        var access = helper.getLevel().registryAccess();
+        var payload = new RegistryFriendlyByteBuf(Unpooled.buffer(), access, ConnectionType.NEOFORGE);
+        var sample = new TestPayload("connector_test");
+        var packet = new ClientboundCustomPayloadPacket(sample);
+        var channel = new EmbeddedChannel();
+        try {
+            StreamCodec<ByteBuf, RegistryFriendlyByteBuf> field = StreamCodec.of(
+                    (out, input) -> out.writeByte(input.readByte()),
+                    input -> new RegistryFriendlyByteBuf(input.readSlice(1), access, ConnectionType.NEOFORGE));
+            var starts = new ArrayList<Integer>();
+            var incomplete = new IllegalStateException("Incomplete write");
+            StreamCodec<ByteBuf, ClientboundCustomPayloadPacket> codec = StreamCodec.of((out, value) -> {
+                starts.add(payload.readerIndex());
+                field.encode(out, payload);
+                if (!payload.isReadable()) {
+                    throw incomplete;
+                }
+                out.writeByte(payload.readByte());
+            }, input -> new ClientboundCustomPayloadPacket(
+                    new TestPayload(sample.type(), field.decode(input).readUnsignedByte(), input.readUnsignedByte())));
+            var protocol = new ProtocolInfoBuilder<ClientCommonPacketListener, ByteBuf>(
+                    ConnectionProtocol.PLAY, PacketFlow.CLIENTBOUND)
+                    .addPacket(CommonPacketTypes.CLIENTBOUND_CUSTOM_PAYLOAD, codec)
+                    .build(buffer -> buffer);
+            channel.pipeline().addLast(HandlerNames.ENCODER, new PacketEncoder<>(protocol));
+            channel.pipeline().addLast(GenericPacketSplitter.CHANNEL_HANDLER_NAME, new GenericPacketSplitter());
+
+            payload.writeByte(10).writeByte(20).readerIndex(1);
+            try {
+                channel.writeOutbound(packet);
+                helper.fail("Expected the incomplete trial to fail");
+            } catch (EncoderException expected) {
+                Throwable cause = expected;
+                while (cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
+                helper.assertTrue(cause == incomplete, "Trial replaced the encoding failure");
+                helper.assertTrue(payload.readerIndex() == 1 && starts.equals(List.of(1)),
+                        "Failed trial did not restore the initial payload index");
+            }
+
+            starts.clear();
+            payload.writeByte(30);
+            channel.writeOutbound(packet);
+            ByteBuf encoded = channel.readOutbound();
+            try {
+                var decoded = (ClientboundCustomPayloadPacket) protocol.codec().decode(encoded);
+                helper.assertTrue(starts.equals(List.of(1, 1)), "Trial and final encoding started differently");
+                helper.assertTrue(
+                        decoded.payload().equals(new TestPayload(sample.type(), 20, 30)) && !encoded.isReadable(),
+                        "Nested codec did not preserve field order");
+                helper.assertTrue(!payload.isReadable(), "Final encoding must consume the input");
+            } finally {
+                encoded.release();
+            }
+            helper.succeed();
+        } finally {
+            channel.finishAndReleaseAll();
+            payload.release();
+        }
     }
 
     @GameTest(batch = "connector", template = "bastion/mobs/empty")
@@ -128,6 +264,11 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(parent.findPath("child-only.txt").isEmpty(), "Child resource leaked into the parent");
         helper.assertTrue(child.findPath("connector-test.mixins.json").isEmpty(),
                 "Parent mixins leaked into the child");
+        String shared = "org/sinytra/connectortest/";
+        helper.assertTrue(child.findPath(shared + "child.json").isPresent(), "Child lost its package resource");
+        helper.assertTrue(parent.findPath(shared + "child.json").isEmpty(), "Child package resource leaked");
+        helper.assertTrue(parent.findPath(shared + "parent.json").isPresent(), "Parent lost its package resource");
+        helper.assertTrue(child.findPath(shared + "parent.json").isEmpty(), "Parent package resource leaked");
         helper.succeed();
     }
 

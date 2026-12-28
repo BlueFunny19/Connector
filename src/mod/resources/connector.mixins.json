@@ -15,6 +15,7 @@
     "item.IItemExtensionMixin",
     "item.ItemStackMixin",
     "network.BundlerInfoMixin",
+    "network.GenericPacketSplitterMixin",
     "network.StreamCodecMixin",
     "registries.DataPackRegistriesHooksAccessor",
     "registries.MappedRegistryAccessor",
