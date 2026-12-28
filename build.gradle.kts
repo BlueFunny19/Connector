@@ -12,10 +12,11 @@ plugins {
 }
 
 val versionConnector: String by project
-val versionMc = libs.versions.minecraft.get()
+val releaseVersion = "$versionConnector+${libs.versions.minecraft.get()}"
+val releaseBuild = providers.gradleProperty("connectorRelease").orNull?.toBooleanStrict() ?: false
 
 group = "org.sinytra"
-version = "$versionConnector+$versionMc+dev-${gradleutils.gitInfo["hash"]}"
+version = if (releaseBuild) releaseVersion else "$releaseVersion+dev-${gradleutils.gitInfo["hash"]}"
 logger.lifecycle("Project version: $version")
 
 val mod: SourceSet by sourceSets.creating
@@ -260,6 +261,15 @@ val fullJar by tasks.registering(ShadowJar::class) {
 }
 
 tasks {
+    processResources {
+        into("META-INF/licenses") {
+            from("LICENSE") { rename { "Connector.txt" } }
+            from("../adapter/LICENSE") { rename { "Adapter.txt" } }
+            from("../auto-renaming-tool/LICENSE") { rename { "LGPL-2.1.txt" } }
+            from("../forgified-fabric-loader/LICENSE") { rename { "Apache-2.0.txt" } }
+        }
+    }
+
     test {
         val distribution = fullJar.flatMap { it.archiveFile }
         inputs.file(distribution)

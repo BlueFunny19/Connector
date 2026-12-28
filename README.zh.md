@@ -10,7 +10,7 @@
 ## 安装
 
 1. 使用 Java 21 和 Minecraft 1.21.1 对应的 [NeoForge](https://neoforged.net/)。参考环境使用 NeoForge 21.1.268。
-2. 从[本分支成功的构建](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F1.21.1)下载 **Nightly mod jar**，把压缩包内以 `-full.jar` 结尾的文件放入 `mods`。不要安装 ZIP 或单独的开发用包。
+2. 从[发布页](https://github.com/BlueFunny19/Connector/releases)下载 `connector-…+1.21.1-full.jar` 放入 `mods`。若要试用[开发版](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F1.21.1)，改用 **Nightly mod jar** 压缩包内的 `-full.jar`。只安装一份 Connector。
 3. 只安装一份适用于 1.21.1 的 [Forgified Fabric API](https://github.com/BlueFunny19/ForgifiedFabricAPI/tree/neoforge/1.21.1)。也可以使用[上游版本](https://modrinth.com/mod/forgified-fabric-api/versions?g=1.21.1) `0.116.15+2.3.6+1.21.1`。不要另装 Fabric API 或 Fabric Loader。
 4. 按客户端和服务端的实际需要，将 Fabric 模组及其依赖放入 `mods`。有原生 NeoForge 版本时优先使用，同一模组不要同时安装两个平台的版本。
 
@@ -33,7 +33,9 @@ cd connector
 ./gradlew clean build runGameTestServer
 ```
 
-可安装的文件为 `build/libs/connector-*-full.jar`。Gradle 会单独解析上游 Forgified Fabric API。开发时可用 `runClient` 或 `runServer`，构建脚本已提供未打补丁的 Minecraft 包。Fabric 模组需使用 `intermediary` 映射。
+可安装的文件为 `build/libs/connector-*-full.jar`。构建发布版时，在 `connector` 中检出对应标签，并在 Gradle 命令末尾加上 `-PconnectorRelease=true`。默认构建的开发版带有 Git 提交号。
+
+Gradle 会单独解析上游 Forgified Fabric API。开发时可用 `runClient` 或 `runServer`，构建脚本已提供未打补丁的 Minecraft 包。Fabric 模组需使用 `intermediary` 映射。
 
 ## 转换器插件
 
@@ -43,7 +45,7 @@ cd connector
 ./gradlew publishToMavenLocal :adapter:core:publishToMavenLocal :auto-renaming-tool:publishToMavenLocal :forgified-fabric-loader:publishToMavenLocal
 ```
 
-将 `org/sinytra/connector/transformer/` 下包含 `+dev-g…` 后缀的完整版本号写入插件项目 `gradle.properties` 的 `connectorVersion`。在 Java 21 项目的 `build.gradle.kts` 中加入：
+针对发布版开发插件时，本地发布命令也要使用对应标签并加上 `-PconnectorRelease=true`。将 `org/sinytra/connector/transformer/` 下的完整版本号写入插件项目 `gradle.properties` 的 `connectorVersion`，开发版需保留 `+dev-g…` 后缀。在 Java 21 项目的 `build.gradle.kts` 中加入：
 
 ```kotlin
 repositories {

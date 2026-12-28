@@ -1,0 +1,38 @@
+Sinytra Connector for NeoForge 1.21.1
+
+Connector (MIT): Copyright (c) 2023 Su5eD
+https://github.com/Sinytra/Connector
+Maintenance fork: BlueFunny and OpenAI Codex
+https://github.com/BlueFunny19/Connector
+
+Source and build instructions for this distribution are available at the
+release tag in the maintenance fork. Check out the following revisions in
+sibling directories when rebuilding with modified libraries.
+
+Adapter (MIT): Copyright (c) 2023 Sinytra
+https://github.com/BlueFunny19/Adapter/tree/c4aa1667fd2db90e82efe5b1dccb39ecb8e1f361
+
+Forgified Fabric Loader (Apache-2.0), based on Fabric Loader
+Copyright 2016 FabricMC. Modified by Sinytra and the maintenance fork.
+https://github.com/BlueFunny19/ForgifiedFabricLoader/tree/247fb2da16af35d5c44e1e014e9185d8422d35c7
+
+Fabric Class Tweaker 0.3.0 (Apache-2.0), relocated
+https://maven.fabricmc.net/net/fabricmc/class-tweaker/0.3.0/class-tweaker-0.3.0-sources.jar
+
+This distribution uses the following libraries under the GNU Lesser General
+Public License, version 2.1. The license covers each library and its use.
+
+AutoRenamingTool: Copyright (c) NeoForged and contributors
+Modified by Sinytra and the maintenance fork.
+https://github.com/BlueFunny19/AutoRenamingTool/tree/1ed2e9a6f2bfbe65a77b5235a896ca9ada8bc140
+
+SRGUtils 1.0.10: Copyright (c) Forge Development LLC and contributors, relocated
+https://maven.neoforged.net/releases/net/neoforged/srgutils/1.0.10/srgutils-1.0.10-sources.jar
+
+SAT4J Core and PB 2.3.6: Daniel Le Berre and contributors, relocated
+https://gitlab.ow2.org/sat4j/sat4j/-/tree/2_3_6
+https://repo.maven.apache.org/maven2/org/ow2/sat4j/org.ow2.sat4j.core/2.3.6/org.ow2.sat4j.core-2.3.6-sources.jar
+https://repo.maven.apache.org/maven2/org/ow2/sat4j/org.ow2.sat4j.pb/2.3.6/org.ow2.sat4j.pb-2.3.6-sources.jar
+
+License texts: META-INF/licenses/Connector.txt, Adapter.txt, Apache-2.0.txt
+and LGPL-2.1.txt.

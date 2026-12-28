@@ -10,7 +10,7 @@ This unofficial maintenance branch runs compatible Fabric mods on **NeoForge for
 ## Installation
 
 1. Use Java 21 and [NeoForge](https://neoforged.net/) for Minecraft 1.21.1. The reference setup uses NeoForge 21.1.268.
-2. In a successful [build of this branch](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F1.21.1), download **Nightly mod jar**. Extract the `-full.jar` into `mods`. Do not install the ZIP or the separate development jars.
+2. Download the `connector-…+1.21.1-full.jar` from [Releases](https://github.com/BlueFunny19/Connector/releases) and put it in `mods`. For a [development build](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F1.21.1), extract the `-full.jar` from **Nightly mod jar** instead. Install only one Connector jar.
 3. Install **one** [Forgified Fabric API](https://github.com/BlueFunny19/ForgifiedFabricAPI/tree/neoforge/1.21.1) for 1.21.1. The [upstream build](https://modrinth.com/mod/forgified-fabric-api/versions?g=1.21.1) `0.116.15+2.3.6+1.21.1` also works. Do not add Fabric API or Fabric Loader.
 4. Add the Fabric mods and their required dependencies to `mods` on the appropriate side. Prefer a native NeoForge version when available. Do not install both versions of the same mod.
 
@@ -33,7 +33,9 @@ cd connector
 ./gradlew clean build runGameTestServer
 ```
 
-The installable file is `build/libs/connector-*-full.jar`. Gradle resolves the upstream Forgified Fabric API separately. Use `runClient` or `runServer` for development; the build supplies the unpatched Minecraft jar. Use Fabric mods mapped to `intermediary`.
+The installable file is `build/libs/connector-*-full.jar`. To build a release, check out its tag in `connector` and add `-PconnectorRelease=true` to the Gradle command. Development builds include the Git revision by default.
+
+Gradle resolves the upstream Forgified Fabric API separately. Use `runClient` or `runServer` for development; the build supplies the unpatched Minecraft jar. Use Fabric mods mapped to `intermediary`.
 
 ## Transformer plugins
 
@@ -43,7 +45,7 @@ Build against the **same revision** that runs the plugin. Extract the **Maven Lo
 ./gradlew publishToMavenLocal :adapter:core:publishToMavenLocal :auto-renaming-tool:publishToMavenLocal :forgified-fabric-loader:publishToMavenLocal
 ```
 
-Set `connectorVersion` in the plugin project's `gradle.properties` to the full version under `org/sinytra/connector/transformer/`, including the `+dev-g…` suffix. In a Java 21 project, add this to `build.gradle.kts`:
+For a release, use the same tag and `-PconnectorRelease=true` when publishing locally. Set `connectorVersion` in the plugin project's `gradle.properties` to the exact version under `org/sinytra/connector/transformer/`, including the `+dev-g…` suffix for development builds. In a Java 21 project, add this to `build.gradle.kts`:
 
 ```kotlin
 repositories {
