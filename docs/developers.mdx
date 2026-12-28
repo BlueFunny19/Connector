@@ -17,16 +17,18 @@ A second game instance sharing a game directory uses a separate cache while the 
 
 ## Offline Probe
 
-Run `./gradlew clean build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. Replace the wildcard in the example with the exact filename if your shell does not expand it. The clean jar must be unpatched, compiled Minecraft 1.21.1 in Mojang names. The Gradle build supplies it at `build/connector/minecraft-renamed.jar`.
+Run `./gradlew clean build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. Replace the wildcard in the example with the exact filename if your shell does not expand it.
+
+The build supplies two different inputs. `--clean` is the unpatched Minecraft 1.21.1 jar in Mojang names, used for comparison. Put the patched NeoForge jar on `--classpath` so Probe can look up the actual target classes. A missing target can produce failed Mixin audits even when the clean jar is present.
 
 ```sh
-java -jar transformer/build/libs/transformer-*-all.jar --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe
+java -jar transformer/build/libs/transformer-*-all.jar --source example.jar --clean build/connector/minecraft-renamed.jar --classpath build/moddev/artifacts/neoforge-21.1.268.jar --game-version 1.21.1 --work-dir build/probe
 ```
 
-Give the primary Fabric jar first, followed by any additional source jars. Use `--classpath` for supporting libraries that should not be transformed. Probe reads classes from those libraries and their nested jars, **not** Java service providers. The `-jar` command uses the bundled plugins. To test external providers, put the all-in-one jar, the provider and its runtime dependencies on the Java class path instead. Use `;` instead of `:` on Windows.
+Give the primary Fabric jar first, followed by any additional source jars. Append other runtime jars, such as Forgified Fabric API, after the NeoForge jar in `--classpath`. Probe reads classes from these libraries and their nested jars without transforming them or loading their service providers. The `-jar` command uses the bundled plugins. To test external providers, put the all-in-one jar, the provider and its runtime dependencies on the Java class path instead. Substitute the actual paths below and use `;` instead of `:` on Windows.
 
 ```sh
-java --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util.jar=ALL-UNNAMED --add-exports=java.base/sun.security.util=ALL-UNNAMED -cp "probe-all.jar:provider.jar:lib/*" org.sinytra.connector.transformer.runner.cli.Main --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe
+java --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util.jar=ALL-UNNAMED --add-exports=java.base/sun.security.util=ALL-UNNAMED -cp "probe-all.jar:provider.jar:lib/*" org.sinytra.connector.transformer.runner.cli.Main --source example.jar --clean build/connector/minecraft-renamed.jar --classpath build/moddev/artifacts/neoforge-21.1.268.jar --game-version 1.21.1 --work-dir build/probe-plugin
 ```
 
 Use a separate work directory for each analysis. Check the exit status, loaded plugin names and the current `output.json`. Probe analyzes inputs again on each run; old jars are not evidence of success. `success` covers transformation and Mixin auditing only. `dependenciesChecked` is `false`: Probe does not run Loader's dependency solver or test in-game behavior.
