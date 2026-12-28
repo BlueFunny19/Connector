@@ -3,99 +3,56 @@ title: Developers
 hide_meta: true
 ---
 
-Connector provides various APIs and configuration options for developers to make it easier to bring their mod onto
-the platform.
+## Transformer plugins
 
-## Detecting Connector's presence
+Follow the [plugin setup](../README.md#transformer-plugins) for the exact Maven coordinates and both service descriptors. On Minecraft 1.21.1, ModLauncher creates its service layer before it loads the game. Keep the providers and their dependencies available in that layer. Do not reference mod or Minecraft classes during discovery.
 
-You can use the APIs provided by Fabric's `FabricLoader` and FML's `ModList` to detect Connector's presence in your mods.
+`TransformerPlugin.registerJarTransformers` receives a `TransformerRegistrar` and the current `TransformerContext`. To inspect metadata after Connector has updated it, use `registerAfter` with `Set.of(TransformerIds.MOD_METADATA)`. To work with remapped classes, order your transformer after `TransformerIds.REMAP`. Use `registerPatches` for Adapter method patches. Allocate state per candidate, not per plugin instance. Choose globally unique IDs and avoid cyclic ordering constraints.
 
-- Connector's FML modid is `connector`.
+Connector includes the external provider jar's contents in its cache key. Updating a bundled resource or removing a plugin invalidates previous transformations. An exploded provider directory cannot reuse transformations across launches. Keep transformation inputs inside the plugin jar or turn off caching with `-Dconnector.cache.enabled=false` while iterating on external inputs.
 
-- The Forgified Fabric API uses `fabric_api` as its main mod id.
-  All of its modules follow upstream mod id's where dashes (`-`) are replaced by underscores (`_`) to comply with FML's requirements.<br/>
-  (e.g. `fabric-transfer-api-v1` -> `fabric_transfer_api_v1`)
+## Offline Probe
 
-## Placeholder mods
+Run `./gradlew build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. The clean jar must be unpatched, compiled Minecraft 1.21.1 in Mojang names. The Gradle build supplies it at `build/connector/minecraft-renamed.jar`.
 
-### Motivation
-
-As a developer, you may be interested in officially supporting your mod on Forge via Connector. One possibility is publishing a "Forge" labelled
-release to platforms such as CurseForge and Modrinth. Under the hood, this is still a Fabric mod jar, except it has an additional dependency added
-on Connector.
-
-While this is a clever way to trick the modpack manager into running Fabric mods on Forge, it doesn't offer any way of informing the user about the
-Connector dependency in case it is downloaded manually. The mod file is still a Fabric jar that gets ignored by FML, leaving users potentially
-confused about why the "Forge" mod they installed is not loading.
-
-Including a dummy FML mod metadata file might help resolve this issue, but at the same time, it would lead Connector to ignore the mod completely, as
-it does with all FML mod jars.
-
-### Integration
-
-To overcome this issue, Connector offers a placeholder mod feature that allows developers to safely depend on Connector and notify users of missing
-dependencies without causing issues with duplicate mod IDs. To enable this feature, include a standard FML metadata file in your Forge release mod
-file with the following lines:
-
-```toml copy title="neoforge.mods.toml"
-[properties]
-"connector:placeholder"=true
+```sh
+java -jar transformer/build/libs/transformer-*-all.jar --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe
 ```
 
-This will let Connector know the mod's FML metadata only acts as a placeholder, and it won't consider the file a FML mod, proceeding to load it as a
-Fabric mod instead. You can now safely declare a dependency on Connector without having to worry about it being ignored. FML will promptly alert
-the user in case Connector is missing.
+Give the primary Fabric jar first, followed by any additional source jars. Use `--classpath` for supporting libraries that should not be transformed. Use a separate work directory for each analysis. Check the process exit status and the current `output.json` there. Probe analyzes inputs again on each run; previously generated jars are not evidence of success. A successful transformation does not test in-game behavior.
 
-```toml copy title="neoforge.mods.toml"
+## Detecting Connector
+
+Use `ModList` to check for `connector` on NeoForge. Forgified Fabric API exposes `fabric_api` and uses underscores instead of hyphens for FML module IDs. Fabric mods can use `FabricLoader` to query mod metadata.
+
+## Declaring a Fabric jar that requires Connector
+
+An ordinary `META-INF/neoforge.mods.toml` marks a jar as native. If the jar is actually a Fabric mod, retain its `fabric.mod.json` and declare `connector:placeholder` in the FML metadata. This allows FML to warn when Connector is missing without causing Connector to skip the jar. Adapt the example's ID, license, name and version to your own mod.
+
+```toml
+modLoader="lowcodefml"
+loaderVersion="[1,)"
+license="CC0-1.0"
+
+[properties]
+"connector:placeholder"=true
+
+[[mods]]
+modId="examplemod"
+version="1.0.0"
+displayName="Example Mod"
+
+[[dependencies.examplemod]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
 [[dependencies.examplemod]]
 modId="connector"
-mandatory=true
+type="required"
 versionRange="*"
 ordering="NONE"
 side="BOTH"
 ```
-
-<details>
-  <summary>Show full example</summary>
-
-  ```toml {5-6,29-34} title="neoforge.mods.toml"
-  modLoader="javafml"
-  loaderVersion="[47,)"
-  license="CC0-1.0"
-
-  [properties]
-  "connector:placeholder"=true
-
-  [[mods]]
-  modId="examplemod"
-  version="1.0.0"
-  displayName="Example Mod"
-  authors="example"
-  description='''Example Mod'''
-
-  [[dependencies.examplemod]]
-  modId="forge"
-  mandatory=true
-  versionRange="[47,)"
-  ordering="NONE"
-  side="BOTH"
-
-  [[dependencies.examplemod]]
-  modId="minecraft"
-  mandatory=true
-  versionRange="[1.20.1]"
-  ordering="NONE"
-  side="BOTH"
-
-  [[dependencies.examplemod]]
-  modId="connector"
-  mandatory=true
-  versionRange="*"
-  ordering="NONE"
-  side="BOTH"
-  ```
-</details>
-
-Here's how the resulting FML dependency error looks like:
-
-<Asset width="694" title="FML Dependency Error" location="connector:placeholder_mod_dependencies" />
