@@ -7,13 +7,15 @@ hide_meta: true
 
 Follow the [plugin setup](../README.md#transformer-plugins) for the exact Maven coordinates and both service descriptors. On Minecraft 1.21.1, ModLauncher creates its service layer before it loads the game. Keep the providers and their dependencies available in that layer. Do not reference mod or Minecraft classes during discovery.
 
+The [standalone test plugin](../src/test/plugin) compiles against the published artifacts without a composite build. It writes candidate details to `connector-probe.txt` inside each transformed jar. The **verification** artifact contains `revisions.txt` identifying the four source commits used for the build.
+
 `TransformerPlugin.registerJarTransformers` receives a `TransformerRegistrar` and the current `TransformerContext`. To inspect metadata after Connector has updated it, use `registerAfter` with `Set.of(TransformerIds.MOD_METADATA)`. To work with remapped classes, order your transformer after `TransformerIds.REMAP`. Use `registerPatches` for Adapter method patches. Allocate state per candidate, not per plugin instance. Choose globally unique IDs and avoid cyclic ordering constraints.
 
 Connector includes the external provider jar's contents in its cache key. Updating a bundled resource or removing a plugin invalidates previous transformations. An exploded provider directory cannot reuse transformations across launches. Keep transformation inputs inside the plugin jar or turn off caching with `-Dconnector.cache.enabled=false` while iterating on external inputs.
 
 ## Offline Probe
 
-Run `./gradlew build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. The clean jar must be unpatched, compiled Minecraft 1.21.1 in Mojang names. The Gradle build supplies it at `build/connector/minecraft-renamed.jar`.
+Run `./gradlew clean build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. Replace the wildcard in the example with the exact filename if your shell does not expand it. The clean jar must be unpatched, compiled Minecraft 1.21.1 in Mojang names. The Gradle build supplies it at `build/connector/minecraft-renamed.jar`.
 
 ```sh
 java -jar transformer/build/libs/transformer-*-all.jar --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe

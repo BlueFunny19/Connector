@@ -20,6 +20,13 @@ jobs:
 
       - uses: ./connector/.github/actions/checkout-dependencies
 
+      - name: Record source revisions
+        run: |
+          for repo in connector adapter auto-renaming-tool forgified-fabric-loader; do
+            revision=$(git -C "../$repo" rev-parse HEAD)
+            echo "$repo $revision" >> "$GITHUB_WORKSPACE/revisions.txt"
+          done
+
       - uses: actions/setup-java@v5
         with:
           distribution: 'microsoft'
@@ -35,6 +42,11 @@ jobs:
           :auto-renaming-tool:check :auto-renaming-tool:publishToMavenLocal
           :forgified-fabric-loader:check :forgified-fabric-loader:publishToMavenLocal
           --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+
+      - name: Compile an external plugin from the staged Maven repository
+        run: |
+          version=$(basename "$RUNNER_TEMP"/maven/org/sinytra/connector/transformer/*/)
+          ./gradlew -p src/test/plugin build --stacktrace -PconnectorVersion="$version" -Dmaven.repo.local="$RUNNER_TEMP/maven"
 
       - name: Upload Connector
         uses: actions/upload-artifact@v4
@@ -57,6 +69,7 @@ jobs:
           name: verification
           if-no-files-found: error
           path: |
+            revisions.txt
             adapter/core/build/reports/tests/
             adapter/core/build/test-results/test/*.xml
             adapter/test/build/test-results/test/*.xml
