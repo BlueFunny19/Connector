@@ -16,6 +16,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import net.neoforged.art.api.ClassProvider;
+
 class ProbeModDiscovererTest {
     @Test
     void resolvesMultipleLevelsAndSharesIdenticalCopies(@TempDir Path directory) throws IOException {
@@ -40,6 +42,52 @@ class ProbeModDiscovererTest {
         assertNotEquals(libraries.getFirst().getParent(), libraries.getLast().getParent());
         assertArrayEquals(leaf, Files.readAllBytes(libraries.getFirst()));
         assertArrayEquals(other, Files.readAllBytes(libraries.getLast()));
+    }
+
+    @Test
+    void resolvesOnlyDeclaredLibrariesOutsideStandardFolders(@TempDir Path directory) throws IOException {
+        byte[] declared = jar("provider", "first".getBytes(UTF_8));
+        var parent = directory.resolve("support.jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(parent))) {
+            jar.putNextEntry(new JarEntry("fabric.mod.json"));
+            jar.write("""
+                    {"schemaVersion":1,"id":"support","version":"1","jars":[{"file":"libs/provider.jar"}]}
+                    """.getBytes(UTF_8));
+            jar.putNextEntry(new JarEntry("libs/provider.jar"));
+            jar.write(declared);
+            jar.putNextEntry(new JarEntry("libs/unrelated.jar"));
+            jar.write(jar("provider", "second".getBytes(UTF_8)));
+        }
+
+        var resolved = ProbeModDiscoverer.resolveClassPath(List.of(parent), directory.resolve("temp"));
+        assertEquals(2, resolved.size());
+        assertArrayEquals(declared, Files.readAllBytes(resolved.getLast()));
+    }
+
+    @Test
+    void staleFabricMetadataDoesNotHideNativeNestedClasses(@TempDir Path directory) throws IOException {
+        String name = ProbeModDiscovererTest.class.getName().replace('.', '/');
+        byte[] header;
+        try (var input = getClass().getResourceAsStream("/" + name + ".class")) {
+            header = input.readAllBytes();
+        }
+
+        for (String metadata : List.of("{\"jars\":null}", "{broken", "{\"jars\":[{}]}")) {
+            Path library = Files.createTempFile(directory, "support-", ".jar");
+            try (var jar = new JarOutputStream(Files.newOutputStream(library))) {
+                jar.putNextEntry(new JarEntry("META-INF/neoforge.mods.toml"));
+                jar.write("[[mods]]\nmodId=\"support\"\n".getBytes(UTF_8));
+                jar.putNextEntry(new JarEntry("fabric.mod.json"));
+                jar.write(metadata.getBytes(UTF_8));
+                jar.putNextEntry(new JarEntry("META-INF/jars/helper.jar"));
+                jar.write(jar(name + ".class", header));
+            }
+
+            var resolved = ProbeModDiscoverer.resolveClassPath(List.of(library), directory.resolve("temp"));
+            try (var classes = ClassProvider.fromPaths(resolved.toArray(Path[]::new))) {
+                assertArrayEquals(header, classes.getClassBytes(name).orElseThrow());
+            }
+        }
     }
 
     @Test

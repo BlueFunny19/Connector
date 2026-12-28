@@ -2,10 +2,13 @@ package org.sinytra.connector.transformer.runner.cli;
 
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ServiceConfigurationError;
 import java.util.concurrent.Callable;
 
 import com.google.gson.Gson;
@@ -31,7 +34,7 @@ public class Main implements Callable<Integer> {
     @Option(names = "--clean", description = "Compiled unpatched vanilla jar", required = true)
     Path cleanPath;
 
-    @Option(names = "--classpath", arity = "*", description = "Specifies transformation classpath")
+    @Option(names = "--classpath", arity = "*", description = "Bytecode lookup only; does not load plugins")
     List<Path> classPath = new ArrayList<>();
 
     @Option(names = "--game-version", description = "Game version used in output filenames", required = true)
@@ -50,6 +53,16 @@ public class Main implements Callable<Integer> {
         LOGGER.info("Running Probe Transformer version {}", getVersion());
         Files.createDirectories(workDir);
         var workspace = new ProbeWorkspace(workDir, sources, cleanPath, classPath);
+        try (var channel = FileChannel.open(workspace.output("cache.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); var lock = channel.tryLock()) {
+            if (lock == null) {
+                throw new IOException("Probe work directory already in use: " + workDir);
+            }
+            return analyze(workspace);
+        }
+    }
+
+    private int analyze(ProbeWorkspace workspace) throws IOException {
         Path output = workspace.output("output.json");
         Files.deleteIfExists(output);
 
@@ -58,14 +71,16 @@ public class Main implements Callable<Integer> {
         try {
             result = new PortableTransformerFrontend().transform(sources, workDir, primarySource, cleanPath,
                     classPath, gameVersion);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | ServiceConfigurationError e) {
             LOGGER.error("Cannot analyze {}", primarySource, e);
             result = new TransformOutput(false, null);
         }
 
         Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+        var report = gson.toJsonTree(result).getAsJsonObject();
+        report.addProperty("dependenciesChecked", false);
         try (Writer writer = Files.newBufferedWriter(output)) {
-            gson.toJson(result, writer);
+            gson.toJson(report, writer);
         }
 
         return result.success() ? 0 : 1;

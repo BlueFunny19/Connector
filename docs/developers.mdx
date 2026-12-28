@@ -13,6 +13,8 @@ The [standalone test plugin](../src/test/plugin) compiles against the published 
 
 Connector includes the external provider jar's contents in its cache key. Updating a bundled resource or removing a plugin invalidates previous transformations. An exploded provider directory cannot reuse transformations across launches. Keep transformation inputs inside the plugin jar or turn off caching with `-Dconnector.cache.enabled=false` while iterating on external inputs.
 
+A second game instance sharing a game directory uses a separate cache while the first instance is running. Stop both before clearing `.cache/connector` or its numbered siblings. Avoid sharing a save between instances.
+
 ## Offline Probe
 
 Run `./gradlew clean build :transformer:shadowJar` from the Connector repository. Use the `-all.jar` from `transformer/build/libs` with Java 21. Replace the wildcard in the example with the exact filename if your shell does not expand it. The clean jar must be unpatched, compiled Minecraft 1.21.1 in Mojang names. The Gradle build supplies it at `build/connector/minecraft-renamed.jar`.
@@ -21,7 +23,13 @@ Run `./gradlew clean build :transformer:shadowJar` from the Connector repository
 java -jar transformer/build/libs/transformer-*-all.jar --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe
 ```
 
-Give the primary Fabric jar first, followed by any additional source jars. Use `--classpath` for supporting libraries that should not be transformed. Use a separate work directory for each analysis. Check the process exit status and the current `output.json` there. Probe analyzes inputs again on each run; previously generated jars are not evidence of success. A successful transformation does not test in-game behavior.
+Give the primary Fabric jar first, followed by any additional source jars. Use `--classpath` for supporting libraries that should not be transformed. Probe reads classes from those libraries and their nested jars, **not** Java service providers. The `-jar` command uses the bundled plugins. To test external providers, put the all-in-one jar, the provider and its runtime dependencies on the Java class path instead. Use `;` instead of `:` on Windows.
+
+```sh
+java --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util.jar=ALL-UNNAMED --add-exports=java.base/sun.security.util=ALL-UNNAMED -cp "probe-all.jar:provider.jar:lib/*" org.sinytra.connector.transformer.runner.cli.Main --source example.jar --clean build/connector/minecraft-renamed.jar --game-version 1.21.1 --work-dir build/probe
+```
+
+Use a separate work directory for each analysis. Check the exit status, loaded plugin names and the current `output.json`. Probe analyzes inputs again on each run; old jars are not evidence of success. `success` covers transformation and Mixin auditing only. `dependenciesChecked` is `false`: Probe does not run Loader's dependency solver or test in-game behavior.
 
 ## Detecting Connector
 

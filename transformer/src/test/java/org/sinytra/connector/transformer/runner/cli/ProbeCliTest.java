@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 
 import com.google.gson.JsonParser;
@@ -35,6 +37,21 @@ class ProbeCliTest {
     }
 
     @Test
+    void aCompetingRunDoesNotReplaceTheActiveReport(@TempDir Path directory) throws IOException {
+        Path output = Files.writeString(directory.resolve("output.json"), "active");
+        Path lockFile = Files.createFile(directory.resolve("cache.lock"));
+        try (var channel = FileChannel.open(lockFile, StandardOpenOption.WRITE); var lock = channel.lock()) {
+            int status = new CommandLine(new Main()).execute(
+                    "--source", directory.resolve("mod.jar").toString(),
+                    "--clean", directory.resolve("absent.jar").toString(),
+                    "--game-version", "1.21.1",
+                    "--work-dir", directory.toString());
+            assertEquals(1, status);
+            assertEquals("active", Files.readString(output));
+        }
+    }
+
+    @Test
     void replacesPreviousSuccessOnDiscoveryFailure(@TempDir Path directory) throws IOException {
         Path output = Files.writeString(directory.resolve("output.json"), """
                 {"success":true,"primaryModid":"previous"}
@@ -49,6 +66,7 @@ class ProbeCliTest {
         var report = JsonParser.parseString(Files.readString(output)).getAsJsonObject();
         assertEquals(1, status);
         assertFalse(report.get("success").getAsBoolean());
+        assertFalse(report.get("dependenciesChecked").getAsBoolean());
         assertFalse(report.has("primaryModid"));
     }
 }
