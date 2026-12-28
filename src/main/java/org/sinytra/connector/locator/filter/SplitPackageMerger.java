@@ -1,6 +1,7 @@
 package org.sinytra.connector.locator.filter;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -10,7 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarFile;
 
+import com.mojang.logging.LogUtils;
 import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.JarContentsBuilder;
 import cpw.mods.jarhandling.SecureJar;
@@ -18,6 +21,7 @@ import cpw.mods.modlauncher.Launcher;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
 import cpw.mods.niofs.union.UnionPathFilter;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
 
 import net.neoforged.neoforgespi.locating.IModFile;
 import net.neoforged.neoforgespi.locating.IModFile.Type;
@@ -26,6 +30,8 @@ import org.sinytra.connector.transformer.jar.FabricModFileMetadata;
 import org.sinytra.connector.transformer.jar.JarTransformer.FabricModPath;
 
 public final class SplitPackageMerger {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     private SplitPackageMerger() {
     }
 
@@ -48,7 +54,7 @@ public final class SplitPackageMerger {
 
             try (var jar = JarContents.of(input.path())) {
                 for (String name : jar.getPackages()) {
-                    if (installed.contains(name)) {
+                    if (installed.containsKey(name)) {
                         current.excluded.add(name);
                         continue;
                     }
@@ -62,25 +68,67 @@ public final class SplitPackageMerger {
                     }
                 }
             }
+            if (!current.excluded.isEmpty()) {
+                reportNativeConflicts(input.path(), installed);
+            }
         }
         return jars.stream().map(PackageOwner::finish).toList();
     }
 
-    private static Set<String> installedPackages(Collection<IModFile> existing, Set<IModFile> superseded) {
-        Set<String> packages = new HashSet<>();
+    private record NativeOwner(String name, ClassLookup classes) {
+    }
+
+    private interface ClassLookup {
+        boolean contains(String path) throws IOException;
+    }
+
+    private static Map<String, NativeOwner> installedPackages(Collection<IModFile> existing,
+            Set<IModFile> superseded) {
+        Map<String, NativeOwner> packages = new HashMap<>();
         for (var file : existing) {
             if (!superseded.contains(file)) {
-                packages.addAll(file.getSecureJar().moduleDataProvider().descriptor().packages());
+                var owner = new NativeOwner(file.getFileName(), path -> Files.isRegularFile(file.findResource(path)));
+                file.getSecureJar().moduleDataProvider().descriptor().packages()
+                        .forEach(name -> packages.put(name, owner));
             }
         }
 
         var manager = Launcher.INSTANCE.findLayerManager().orElseThrow();
         for (var layer : List.of(IModuleLayerManager.Layer.BOOT, IModuleLayerManager.Layer.SERVICE)) {
             for (var module : manager.getLayer(layer).orElseThrow().modules()) {
-                packages.addAll(module.getPackages());
+                var owner = new NativeOwner(module.getName(), path -> {
+                    try (var stream = module.getResourceAsStream(path)) {
+                        return stream != null;
+                    }
+                });
+                module.getPackages().forEach(name -> packages.put(name, owner));
             }
         }
         return packages;
+    }
+
+    // JPMS cannot add classes to an already owned package. Warn once per conflicting owner instead
+    // of rejecting working integrations that intentionally bundle another version of a native library.
+    private static void reportNativeConflicts(Path input, Map<String, NativeOwner> installed) throws IOException {
+        try (var jar = new JarFile(input.toFile(), false)) {
+            Set<String> reported = new HashSet<>();
+            var entries = jar.entries();
+            while (entries.hasMoreElements()) {
+                String path = entries.nextElement().getName();
+                int separator = path.lastIndexOf('/');
+                if (separator <= 0 || !path.endsWith(".class") || path.startsWith("META-INF/")) {
+                    continue;
+                }
+                String pkg = path.substring(0, separator).replace('/', '.');
+                var owner = installed.get(pkg);
+                if (owner != null && !reported.contains(owner.name()) && !owner.classes().contains(path)) {
+                    reported.add(owner.name());
+                    LOGGER.warn(
+                            "Native {} owns package {} but lacks {} from {}. Classes requiring it may fail to load; check library versions.",
+                            owner.name(), pkg, path, input.getFileName());
+                }
+            }
+        }
     }
 
     private static final class PackageOwner {
@@ -112,7 +160,7 @@ public final class SplitPackageMerger {
 
             var tracker = new PackageTracker(excluded);
             UnionPathFilter filter = (path, base) -> !path.startsWith("META-INF/versions/")
-                    && tracker.test(path, base);
+                    && (!path.endsWith(".class") || tracker.test(path, base));
             return new FilteredModPath(paths, filter, input.metadata(), type);
         }
 
@@ -121,7 +169,8 @@ public final class SplitPackageMerger {
             if (separator == path.length() - 1) {
                 return true;
             }
-            return separator > 0 && includes.get(source).contains(path.substring(0, separator).replace('/', '.'));
+            return separator > 0 && path.endsWith(".class")
+                    && includes.get(source).contains(path.substring(0, separator).replace('/', '.'));
         }
     }
 
