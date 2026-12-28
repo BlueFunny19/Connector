@@ -34,7 +34,6 @@ public final class ConnectorUtil {
     public static final String CONNECTOR_MARKER = "connector_transformed";
     public static final Path CONNECTOR_FOLDER = FMLPaths.GAMEDIR.get().resolve(".cache/connector");
     public static final String CONNECTOR_MODID = "connector";
-    public static final String CONNECTOR_ISSUE_TRACKER_URL = "https://github.com/Sinytra/Connector/issues";
 
     // NeoForge already supplies MixinExtras. Loading Fabric API alongside FFAPI duplicates its modules.
     public static final Collection<String> DISABLED_MODS = Set.of("fabric_api", "mixinextras");

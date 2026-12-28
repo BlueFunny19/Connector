@@ -1,8 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 💬 Discord
-    url: https://discord.gg/mamk7z3TKZ
-    about: Join us on discord! Please direct tech support / modpack issues here.
-  - name: 📖 GitHub Discussions
-    url: https://github.com/Sinytra/Connector/discussions
-    about: Please look here for frequently asked questions and questions on how to use Connector.
+  - name: Connector for NeoForge 1.21.1
+    url: https://github.com/BlueFunny19/Connector/tree/neoforge/1.21.1#troubleshooting
+    about: Check the installation and isolate the affected mods before reporting a problem.

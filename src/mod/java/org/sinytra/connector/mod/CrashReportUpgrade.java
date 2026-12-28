@@ -9,9 +9,10 @@ import net.neoforged.fml.CrashReportCallables;
 import net.neoforged.neoforgespi.language.IModInfo;
 
 import org.sinytra.connector.ConnectorEarlyLoader;
-import org.sinytra.connector.util.ConnectorUtil;
 
 public final class CrashReportUpgrade {
+    private static final String SUPPORT = "Unofficial 1.21.1 build. Troubleshooting: "
+            + "https://github.com/BlueFunny19/Connector/tree/neoforge/1.21.1#troubleshooting";
 
     public static void registerCrashLogInfo() {
         CrashReportCallables.registerHeader(() -> {
@@ -20,8 +21,7 @@ public final class CrashReportUpgrade {
             builder.append("\n").append(StringUtils.repeat('=', 25));
             builder.append("\nSINYTRA CONNECTOR IS PRESENT!");
             builder.append("\nPlease verify issues are not caused by Connector before reporting them to mod authors.");
-            builder.append("\nIf you're unsure, file a report on Connector's issue tracker found at ")
-                    .append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
+            builder.append('\n').append(SUPPORT);
             builder.append("\n").append(StringUtils.repeat('=', 25));
             builder.append("\n\n");
             return builder.toString();
@@ -32,10 +32,7 @@ public final class CrashReportUpgrade {
             StringBuilder builder = new StringBuilder();
             builder.append(version);
             builder.append("\n\t\tSINYTRA CONNECTOR IS PRESENT!");
-            builder.append(
-                    "\n\t\tPlease verify issues are not caused by Connector before reporting them to mod authors. If you're unsure, file a report on Connector's issue tracker.");
-            builder.append("\n\t\tConnector's issue tracker can be found at ")
-                    .append(ConnectorUtil.CONNECTOR_ISSUE_TRACKER_URL).append(".");
+            builder.append("\n\t\t").append(SUPPORT);
             List<IModInfo> mods = ConnectorEarlyLoader.getConnectorMods();
             if (!mods.isEmpty()) {
                 builder.append("\n\t\tInstalled Fabric mods:");

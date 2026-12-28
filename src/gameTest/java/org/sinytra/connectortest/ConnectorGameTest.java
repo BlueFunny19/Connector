@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -62,6 +63,19 @@ public class ConnectorGameTest implements ModInitializer, DedicatedServerModInit
         helper.assertTrue(commonCalls == 1, "Expected exactly one Fabric main entrypoint call");
         helper.assertTrue(serverCalls == 1, "Expected exactly one dedicated server entrypoint call");
         helper.assertTrue(startedServer == helper.getLevel().getServer(), "Missing Fabric server lifecycle event");
+        helper.succeed();
+    }
+
+    @GameTest(batch = "connector", template = "bastion/mobs/empty")
+    public static void minecraftVersionBoundary(GameTestHelper helper) {
+        var connector = ModList.get().getModContainerById("connector").orElseThrow().getModInfo();
+        var minecraft = connector.getDependencies().stream()
+                .filter(dep -> dep.getModId().equals("minecraft"))
+                .findFirst().orElseThrow().getVersionRange();
+        helper.assertTrue(minecraft.containsVersion(new DefaultArtifactVersion("1.21.1")), "Rejected Minecraft 1.21.1");
+        helper.assertFalse(minecraft.containsVersion(new DefaultArtifactVersion("1.21")), "Accepted Minecraft 1.21");
+        helper.assertFalse(minecraft.containsVersion(new DefaultArtifactVersion("1.21.2")),
+                "Accepted Minecraft 1.21.2");
         helper.succeed();
     }
 
