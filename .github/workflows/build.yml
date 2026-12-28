@@ -1,6 +1,6 @@
 name: Build
 
-on: [ push, pull_request, merge_group ]
+on: [ push, pull_request, merge_group, workflow_dispatch ]
 
 permissions:
   contents: read

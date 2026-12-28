@@ -12,9 +12,7 @@ forgified-fabric-loader = "2.5.70-bf.1+0.19.5+1.21.1"
 
 moddev = "2.0.140"
 shadow = "9.3.1"
-mod-publish = "2.1.1"
 gradleutils = "5.1.0"
-wiki-toolkit = "0.4.1"
 spotless = "8.1.0"
 junit = "5.12.2"
 gson = "2.10.1"
@@ -56,7 +54,5 @@ gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 [plugins]
 moddev = { id = "net.neoforged.moddev", version.ref = "moddev" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
-mod-publish = { id = "me.modmuss50.mod-publish-plugin", version.ref = "mod-publish" }
 gradleutils = { id = "net.neoforged.gradleutils", version.ref = "gradleutils" }
-wiki-toolkit = { id = "org.moddedmc.wiki.toolkit", version.ref = "wiki-toolkit" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

@@ -1,5 +1,4 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import me.modmuss50.mpp.ReleaseType
 import net.neoforged.moddevgradle.dsl.RunModel
 import net.neoforged.moddevgradle.internal.RunGameTask
 
@@ -8,31 +7,15 @@ plugins {
     `maven-publish`
     alias(libs.plugins.moddev)
     alias(libs.plugins.shadow) apply false
-    alias(libs.plugins.mod.publish)
     alias(libs.plugins.gradleutils)
-    alias(libs.plugins.wiki.toolkit)
     alias(libs.plugins.spotless)
 }
 
 val versionConnector: String by project
 val versionMc = libs.versions.minecraft.get()
-val curseForgeId: String by project
-val modrinthId: String by project
-val githubRepository: String by project
-val publishBranch: String by project
-val forgifiedFabricApiCurseForge: String by project
-val forgifiedFabricApiModrinth: String by project
-val connectorExtrasCurseForge: String by project
-val connectorExtrasModrinth: String by project
-
-val PUBLISH_RELEASE_TYPE: Provider<String> = providers.environmentVariable("PUBLISH_RELEASE_TYPE")
 
 group = "org.sinytra"
-version = "$versionConnector+$versionMc"
-// Append git commit hash for dev versions
-if (!PUBLISH_RELEASE_TYPE.isPresent) {
-    version = "$version+dev-${gradleutils.gitInfo["hash"]}"
-}
+version = "$versionConnector+$versionMc+dev-${gradleutils.gitInfo["hash"]}"
 logger.lifecycle("Project version: $version")
 
 val mod: SourceSet by sourceSets.creating
@@ -326,53 +309,6 @@ tasks {
     }
 }
 
-val versionPattern = "(?<ver>[\\d.]+)-?(?<channel>beta)?\\.?(?<mod>\\d+)?\\+?(?<game>[\\d.]+)?(?:\\+(?<dev>dev)?-?(?<hash>.+)?)?".toRegex()
-
-publishMods {
-    file.set(fullJar.flatMap { it.archiveFile })
-    changelog.set(providers.environmentVariable("CHANGELOG").orElse("# $version"))
-    type.set(PUBLISH_RELEASE_TYPE.orElse("alpha").map(ReleaseType::of))
-    modLoaders.add("neoforge")
-    dryRun.set(!providers.environmentVariable("CI").isPresent)
-    displayName.set(version.map { s ->
-        val matched = versionPattern.matchEntire(s) ?: throw IllegalArgumentException("Unexpected version format")
-        val mainVer = matched.groups["ver"]?.value ?: throw IllegalArgumentException("Missing main version")
-        val channelVer = matched.groups["channel"]?.value?.let { it + (matched.groups["mod"]?.value?.let { m -> " $m" } ?: "") } ?: ""
-        val devHash = matched.groups["hash"]?.value?.let { "(dev $it)" } ?: ""
-        "Connector $mainVer" + (if (channelVer.isNotEmpty()) " $channelVer" else "") + (if (devHash.isNotEmpty()) " $devHash" else "")
-    })
-
-    github {
-        accessToken.set(providers.environmentVariable("GITHUB_TOKEN"))
-        repository.set(githubRepository)
-        commitish.set(publishBranch)
-    }
-    curseforge {
-        accessToken.set(providers.environmentVariable("CURSEFORGE_TOKEN"))
-        projectId.set(curseForgeId)
-        minecraftVersions.add(versionMc)
-        client.set(true)
-        server.set(true)
-        requires {
-            slug.set(forgifiedFabricApiCurseForge)
-        }
-        optional {
-            slug.set(connectorExtrasCurseForge)
-        }
-    }
-    modrinth {
-        accessToken.set(providers.environmentVariable("MODRINTH_TOKEN"))
-        projectId.set(modrinthId)
-        minecraftVersions.add(versionMc)
-        requires {
-            id.set(forgifiedFabricApiModrinth)
-        }
-        optional {
-            id.set(connectorExtrasModrinth)
-        }
-    }
-}
-
 configurations.runtimeElements {
     setExtendsFrom(emptySet())
     outgoing {
@@ -387,29 +323,6 @@ publishing {
             suppressAllPomMetadataWarnings()
 
             from(components["java"])
-        }
-    }
-
-    repositories {
-        val env = System.getenv()
-        if (env["MAVEN_URL"] != null) {
-            repositories.maven {
-                url = uri(env["MAVEN_URL"] as String)
-                if (env["MAVEN_USERNAME"] != null) {
-                    credentials {
-                        username = env["MAVEN_USERNAME"]
-                        password = env["MAVEN_PASSWORD"]
-                    }
-                }
-            }
-        }
-    }
-}
-
-wiki {
-    docs {
-        create("connector") {
-            root = file("docs")
         }
     }
 }
