@@ -31,6 +31,7 @@ jobs:
       - name: Build and test
         run: >
           ./gradlew clean build runGameTestServer publishToMavenLocal
+          :adapter:check :adapter:core:publishToMavenLocal
           :auto-renaming-tool:check :auto-renaming-tool:publishToMavenLocal
           :forgified-fabric-loader:check :forgified-fabric-loader:publishToMavenLocal
           --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
@@ -54,9 +55,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: verification
+          if-no-files-found: error
           path: |
+            adapter/core/build/reports/tests/
+            adapter/core/build/test-results/test/*.xml
+            adapter/test/build/test-results/test/*.xml
             connector/build/reports/tests/
             connector/transformer/build/reports/tests/
             connector/build/gametest/logs/latest.log
+            adapter/test/build/reports/tests/
             auto-renaming-tool/build/reports/tests/
             forgified-fabric-loader/build/reports/tests/

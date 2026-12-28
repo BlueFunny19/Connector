@@ -5,6 +5,12 @@ runs:
   steps:
     - uses: actions/checkout@v5
       with:
+        repository: BlueFunny19/Adapter
+        ref: neoforge/1.21.1
+        path: adapter
+
+    - uses: actions/checkout@v5
+      with:
         repository: BlueFunny19/AutoRenamingTool
         ref: neoforge/1.21.1
         fetch-depth: 0
