@@ -1,40 +1,139 @@
 name: Build
 
-on: [ push, pull_request, merge_group ]
+on:
+  push:
+    branches: [neoforge/26.3]
+  pull_request:
+    branches: [neoforge/26.3]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
     steps:
-      - name: Checkout repository
+      - name: Check out Connector
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          path: connector
           fetch-depth: 0
-          fetch-tags: true
-
-      - name: Setup JDK 25
-        uses: actions/setup-java@1bcf9fb12cf4aa7d266a90ae39939e61372fe520 # v5.4.0
+          persist-credentials: false
+      - name: Check out Adapter
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          distribution: 'microsoft'
-          java-version: '25'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
-
-      - name: Build with Gradle
-        id: gradle-build
-        run: ./gradlew clean publishToMavenLocal --stacktrace
-        
-      - name: Upload main artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        env:
-          PRIMARY_ARTIFACT: ${{ steps.gradle-build.outputs.PRIMARY_ARTIFACT }}
+          repository: BlueFunny19/Adapter
+          ref: neoforge/26.3
+          path: adapter
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out AutoRenamingTool
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: BlueFunny19/AutoRenamingTool
+          ref: neoforge/26.3
+          path: auto-renaming-tool
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out Forgified Fabric API
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: BlueFunny19/ForgifiedFabricAPI
+          ref: neoforge/26.3
+          path: forgified-fabric-api
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out Launchpad
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: BlueFunny19/Launchpad
+          ref: neoforge/26.3
+          path: launchpad
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record source revisions
+        run: |
+          for project in connector adapter auto-renaming-tool forgified-fabric-api launchpad; do
+            revision=$(git -C "$project" rev-parse HEAD)
+            echo "$project $revision" | tee -a revisions.txt
+          done
+      - uses: actions/setup-java@1bcf9fb12cf4aa7d266a90ae39939e61372fe520 # v5.4.0
+        with:
+          distribution: zulu
+          java-version: |
+            8
+            21
+            25
+      - uses: gradle/actions/wrapper-validation@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
+      - name: Test and stage AutoRenamingTool
+        working-directory: auto-renaming-tool
+        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew build publishToMavenLocal --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64 -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Test and stage Adapter
+        working-directory: adapter
+        run: ./gradlew build :core:publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Test and stage Forgified Fabric API
+        working-directory: forgified-fabric-api
+        run: |
+          ./gradlew build publishToMavenLocal :runGametestServer --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+          ./gradlew -p src/test/consumer check --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Test and stage Launchpad
+        working-directory: launchpad
+        run: ./gradlew build publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Build and test Connector and Probe
+        working-directory: connector
+        run: ./gradlew build runGameTestServer publishToMavenLocal :transformer:shadowJar --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Compile the external plugin against the staged API
+        working-directory: connector
+        run: |
+          versions=("$RUNNER_TEMP"/maven/org/sinytra/connector/transformer/*/)
+          test "${#versions[@]}" = 1 && test -d "${versions[0]}" || exit 1
+          if compgen -G "${versions[0]}*-all.jar" > /dev/null; then
+            echo "The standalone Probe must not be included in Maven Local." >&2
+            exit 1
+          fi
+          ./gradlew -p src/test/plugin build --stacktrace -PconnectorVersion="$(basename "${versions[0]}")" -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Nightly mod jar
-          path: ${{ env.PRIMARY_ARTIFACT }}
-
-      - name: Upload maven local
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          path: connector/build/libs/*-full.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Launchpad
+          path: launchpad/build/libs/*-full.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Forgified Fabric API
+          path: |
+            forgified-fabric-api/build/libs/forgified-fabric-api-*.jar
+            !forgified-fabric-api/build/libs/*-sources.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Maven Local
-          path: ~/.m2/repository
+          path: ${{ runner.temp }}/maven
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: verification
+          path: |
+            revisions.txt
+            adapter/core/build/test-results/test/*.xml
+            adapter/test/build/test-results/test/*.xml
+            auto-renaming-tool/build/test-results/test/*.xml
+            forgified-fabric-api/run/ffapi-tests.xml
+            forgified-fabric-api/run/logs/latest.log
+            launchpad/build/test-results/test/*.xml
+            connector/build/test-results/test/*.xml
+            connector/transformer/build/test-results/test/*.xml
+            connector/build/gametest/connector-tests.xml
+            connector/build/gametest/logs/latest.log
+          if-no-files-found: error
