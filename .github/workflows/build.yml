@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/Adapter
-          ref: neoforge/26.3
+          ref: a3695ffc793e1df4a839f2626d629b9bfcd6563d
           path: adapter
           fetch-depth: 0
           persist-credentials: false
@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/AutoRenamingTool
-          ref: neoforge/26.3
+          ref: b903f7aca461a770b562b9da68e4821e5ea8f8ae
           path: auto-renaming-tool
           fetch-depth: 0
           persist-credentials: false
@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/ForgifiedFabricAPI
-          ref: neoforge/26.3
+          ref: f7684d516565522739fccf44cde4138d5154e5bb
           path: forgified-fabric-api
           fetch-depth: 0
           persist-credentials: false
@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/Launchpad
-          ref: neoforge/26.3
+          ref: 386571ab31eb3f1acbb3b1d464ba1c77d641cf41
           path: launchpad
           fetch-depth: 0
           persist-credentials: false
