@@ -1,33 +1,40 @@
 package org.sinytra.connector.mod.mixin;
 
+import java.util.Map;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+
 import net.neoforged.neoforge.common.CommonHooks;
+
 import org.sinytra.connector.mod.ConnectorMod;
 import org.sinytra.connector.mod.compat.ItemStackExtensions;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-import java.util.Map;
 
 @Mixin(CommonHooks.class)
 public abstract class CommonHooksMixin {
     @Inject(method = "modifyAttributes", at = @At("TAIL"), remap = false)
-    private static void connector$allowAttributeMixins(CallbackInfo ci, @Local Map<EntityType<? extends LivingEntity>, AttributeSupplier.Builder> modifiedMap) {
+    private static void connector$allowAttributeMixins(CallbackInfo ci,
+            @Local Map<EntityType<? extends LivingEntity>, AttributeSupplier.Builder> modifiedMap) {
         modifiedMap.forEach((entity, attributes) -> {
             AttributeSupplier fromVanilla = DefaultAttributes.getSupplier(entity);
             // A mod is mixing into DefaultAttributes to add their attribute
             if (CommonHooks.getAttributesView().get(entity) != fromVanilla) {
-                ConnectorMod.LOGGER.debug("Entity {} has its attributes added via a mixin. Adding event-modified attributes.", entity);
+                ConnectorMod.LOGGER.debug(
+                        "Entity {} has its attributes added via a mixin. Adding event-modified attributes.", entity);
                 AttributeSupplier.Builder newBuilder = new AttributeSupplier.Builder(fromVanilla);
                 newBuilder.combine(attributes);
                 fromVanilla.instances = newBuilder.build().instances;
@@ -35,12 +42,14 @@ public abstract class CommonHooksMixin {
         });
     }
 
-    @Inject(method = "onPlaceItemIntoWorld", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;copy()Lnet/minecraft/world/item/ItemStack;"), cancellable = true)
-    private static void appyUseOn(UseOnContext context, CallbackInfoReturnable<InteractionResult> cir) {
+    @WrapOperation(
+            method = "onPlaceItemIntoWorld",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/item/Item;useOn(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;"))
+    private static InteractionResult wrapUseOn(Item item, UseOnContext context, Operation<InteractionResult> original) {
         ItemStack stack = context.getItemInHand();
         InteractionResult result = ((ItemStackExtensions) (Object) stack).connector_useOn(context);
-        if (result != null) {
-            cir.setReturnValue(result);
-        }
+        return result != null ? result : original.call(item, context);
     }
 }

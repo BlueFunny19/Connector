@@ -1,0 +1,12 @@
+com.electronwill.night-config:core:3.8.0
+com.electronwill.night-config:toml:3.8.0
+
+This distribution includes both the core and TOML modules of NightConfig by
+TheElectronWill. The libraries and their use are covered by the GNU Lesser
+General Public License, Version 3. The complete LGPLv3 and GNU GPLv3 texts
+are in META-INF/licenses/third-party/LGPL-3.0.txt.
+
+Upstream source and build files: https://github.com/TheElectronWill/night-config/tree/v3.8.0
+Upstream license: https://github.com/TheElectronWill/night-config/blob/v3.8.0/LICENSE
+Core release sources: https://repo.maven.apache.org/maven2/com/electronwill/night-config/core/3.8.0/core-3.8.0-sources.jar
+TOML release sources: https://repo.maven.apache.org/maven2/com/electronwill/night-config/toml/3.8.0/toml-3.8.0-sources.jar

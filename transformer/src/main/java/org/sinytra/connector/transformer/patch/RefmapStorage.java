@@ -1,9 +1,5 @@
 package org.sinytra.connector.transformer.patch;
 
-import com.google.gson.Gson;
-import com.mojang.logging.LogUtils;
-import org.slf4j.Logger;
-
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.FileSystem;
@@ -13,6 +9,10 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+
+import com.google.gson.Gson;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 
 public class RefmapStorage {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -24,6 +24,9 @@ public class RefmapStorage {
     public static RefmapFiles processRefmaps(Path input, Collection<String> refmaps) throws IOException {
         SimpleRefmap results = new SimpleRefmap(Map.of(), Map.of());
         Map<String, SimpleRefmap> refmapFiles = new HashMap<>();
+        if (refmaps.isEmpty()) {
+            return new RefmapFiles(results, refmapFiles);
+        }
         try (FileSystem fs = FileSystems.newFileSystem(input)) {
             for (String refmapFile : refmaps) {
                 Path refmapPath = fs.getPath(refmapFile);
@@ -32,14 +35,9 @@ public class RefmapStorage {
                     continue;
                 }
 
-                if (refmapPath != null) {
-                    SimpleRefmap refmap = readRefmap(refmapPath);
-
-                    refmapFiles.put(refmapFile, refmap);
-                    results = results.merge(refmap);
-                } else {
-                    LOGGER.warn("Refmap remapper could not find refmap file {}", refmapFile);
-                }
+                SimpleRefmap refmap = readRefmap(refmapPath);
+                refmapFiles.put(refmapFile, refmap);
+                results = results.merge(refmap);
             }
         }
         return new RefmapFiles(results, refmapFiles);

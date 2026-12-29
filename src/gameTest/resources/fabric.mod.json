@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "connector_test",
+  "version": "1.0.0",
+  "name": "Connector Game Tests",
+  "environment": "server",
+  "entrypoints": {
+    "preLaunch": ["org.sinytra.connectortest.LifecycleProbe$PreLaunch"],
+    "main": ["org.sinytra.connectortest.LifecycleProbe"],
+    "server": ["org.sinytra.connectortest.LifecycleProbe"],
+    "fabric-gametest": [
+      "org.sinytra.connectortest.ConnectorGameTests",
+      "org.sinytra.connectortest.EarlyCoremodStageTest"
+    ]
+  },
+  "mixins": ["connector-test.mixins.json"],
+  "accessWidener": "connector-test.accesswidener",
+  "jars": [
+    {"file": "META-INF/jars/nested-server.jar"},
+    {"file": "META-INF/jars/nested-client.jar"}
+  ],
+  "depends": {
+    "connector-test-nested": "2.3.1",
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.3"
+  }
+}

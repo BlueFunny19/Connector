@@ -1,17 +1,18 @@
 package org.sinytra.connector.transformer.runner.runtime;
 
-import org.sinytra.connector.transformer.TransformerBytecodeProvider;
-import org.spongepowered.asm.launch.platform.container.ContainerHandleURI;
-import org.spongepowered.asm.launch.platform.container.ContainerHandleVirtual;
-import org.spongepowered.asm.launch.platform.container.IContainerHandle;
-import org.spongepowered.asm.service.*;
-
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+
+import org.spongepowered.asm.launch.platform.container.ContainerHandleURI;
+import org.spongepowered.asm.launch.platform.container.ContainerHandleVirtual;
+import org.spongepowered.asm.launch.platform.container.IContainerHandle;
+import org.spongepowered.asm.service.*;
+
+import org.sinytra.connector.transformer.TransformerBytecodeProvider;
 
 public class MixinServiceProbe extends MixinServiceAbstract {
     private final ProbeClassProvider classProvider = new ProbeClassProvider();
@@ -83,5 +84,16 @@ public class MixinServiceProbe extends MixinServiceAbstract {
     @Override
     public InputStream getResourceAsStream(String name) {
         return null;
+    }
+
+    @Override
+    public IAdviceProvider getAdviceProvider() {
+        return IAdviceProvider.GENERIC;
+    }
+
+    @Override
+    public IFeatureValidator getFeatureValidator() {
+        // Probe analyses run without a live mod loader or its enum extension registry.
+        return IFeatureValidator.ALLOW_ALL;
     }
 }

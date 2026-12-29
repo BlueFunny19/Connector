@@ -1,9 +1,12 @@
-import com.github.jengelman.gradle.plugins.shadow.transformers.ResourceTransformer
-import com.github.jengelman.gradle.plugins.shadow.transformers.TransformerContext
-import org.apache.tools.zip.ZipOutputStream
+import com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
-    java
+    `java-library`
     `maven-publish`
     id("com.gradleup.shadow")
 }
@@ -11,108 +14,96 @@ plugins {
 group = "org.sinytra.connector"
 version = rootProject.version
 
-val runner: SourceSet by sourceSets.creating {}
-val shade: Configuration by configurations.creating
-
-configurations {
-    "runnerCompileClasspath" {
-        extendsFrom(compileClasspath.get())
-    }
+// The standalone Probe is built locally, not distributed with the plugin API.
+shadow {
+    addShadowVariantIntoJavaComponent = false
 }
 
-java {
-    withSourcesJar()
+val runner = sourceSets.create("runner")
+val shade = configurations.create("shade")
+val probeRuntime = configurations.named("runtimeClasspath")
+
+configurations {
+    "runnerCompileClasspath" { extendsFrom(compileClasspath.get()) }
 }
 
 repositories {
     mavenCentral()
-    maven {
-        name = "Sinytra"
-        url = uri("https://maven.sinytra.org")
-        content {
-            includeGroupAndSubgroups("org.sinytra")
-        }
-    }
-    maven {
-        name = "NeoForged"
-        url = uri("https://maven.neoforged.net/releases")
-    }
-    maven {
-        name = "Mojang"
-        url = uri("https://libraries.minecraft.net")
-    }
-    maven {
-        name = "FabricMC"
-        url = uri("https://maven.fabricmc.net")
-    }
-    mavenLocal()
+    maven("https://maven.neoforged.net/releases")
+    maven("https://libraries.minecraft.net") { content { includeGroup("com.mojang") } }
 }
 
 dependencies {
-    implementation(platform("org.apache.logging.log4j:log4j-bom:2.24.3"))
-    implementation("org.apache.logging.log4j:log4j-core")
-    implementation("org.apache.logging.log4j:log4j-slf4j2-impl")
-    implementation(libs.adapter.core)
-    implementation(libs.auto.renaming.tool) {
-        isTransitive = false
-    }
-    implementation(libs.forgified.fabric.loader)
-    implementation(libs.classtweaker) { isTransitive = false }
+    api(libs.adapter.core)
+    api(libs.auto.renaming.tool) { isTransitive = false }
+    // ART exposes IMappingFile in its public API. Do not pull in ART's command-line runtime.
+    api(libs.srgutils)
+    api(libs.forgified.fabric.loader)
+    implementation(platform(libs.log4j.bom))
+    implementation(libs.log4j.core)
+    implementation(libs.log4j.slf4j)
+    implementation(libs.mojang.logging)
+    implementation(libs.gson)
+    implementation(libs.fml)
+    implementation(libs.mixin)
+    compileOnly(libs.annotations)
 
-    compileOnly("org.jetbrains:annotations:13.0")
-    implementation("com.mojang:logging:1.2.7")
-    implementation("net.neoforged.fancymodloader:loader:11.0.13")
-    implementation("net.fabricmc:sponge-mixin:0.15.2+mixin.0.8.7")
-
+    testImplementation(runner.output)
+    testImplementation(libs.picocli.cli)
     "runnerImplementation"(sourceSets.main.get().output)
-    shade("runnerImplementation"("info.picocli:picocli:4.7.7")!!)
-    "runnerAnnotationProcessor"("info.picocli:picocli-codegen:4.7.7")
+    "runnerImplementation"(libs.picocli.cli)
+    shade(libs.picocli.cli)
+    "runnerAnnotationProcessor"(libs.picocli.codegen)
 }
 
-tasks {
-    compileJava {
-        options.compilerArgs.add("-Aproject=${project.group}/${project.name}")
-    }
+object ProbeLegalResources {
+    const val DIRECTORY = "META-INF/licenses/third-party"
+    private val legalName = Regex("(?i)(?:licen[cs]es?|notices?|copying|copyright)(?:[._-].+)?")
 
-    jar {
-        manifest {
-            attributes(
-                "Main-Class" to "org.sinytra.connector.transformer.runner.cli.Main",
-                "Implementation-Version" to project.version
-            )
+    fun matches(path: String): Boolean {
+        if (path.endsWith(".class")) {
+            return false
         }
-    }
-
-    shadowJar {
-        configurations = project.configurations.named("runtimeClasspath").map { listOf(it, shade) }
-        from(sourceSets.main.map { it.output }, runner.output)
-
-        mergeServiceFiles()
-        transform(Log4JConfigTransformer(runner.output.resourcesDir))
+        return path.startsWith("licenses/", ignoreCase = true) ||
+            path.startsWith("META-INF/licenses/", ignoreCase = true) ||
+            path.equals("META-INF/DEPENDENCIES", ignoreCase = true) ||
+            legalName.matches(path.substringAfterLast('/'))
     }
 }
 
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            suppressAllPomMetadataWarnings()
+data class ProbeDependencyArchive(
+    @get:Input val namespace: String,
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val file: File
+)
 
-            from(components["java"])
-        }
-        create<MavenPublication>("shadow") {
-            from(components["shadow"])
-        }
-    }
+@CacheableTask
+abstract class BundleProbeNotices : DefaultTask() {
+    @get:Nested
+    abstract val archives: ListProperty<ProbeDependencyArchive>
 
-    repositories {
-        val env = System.getenv()
-        if (env["MAVEN_URL"] != null) {
-            repositories.maven {
-                url = uri(env["MAVEN_URL"] as String)
-                if (env["MAVEN_USERNAME"] != null) {
-                    credentials {
-                        username = env["MAVEN_USERNAME"]
-                        password = env["MAVEN_PASSWORD"]
+    @get:OutputFile
+    abstract val bundle: RegularFileProperty
+
+    @TaskAction
+    fun collectNotices() {
+        val destination = bundle.get().asFile
+        destination.parentFile.mkdirs()
+        ZipOutputStream(destination.outputStream().buffered()).use { output ->
+            for ((namespace, file) in archives.get()) {
+                ZipFile(file).use { source ->
+                    for (entry in source.entries()) {
+                        if (entry.isDirectory || !ProbeLegalResources.matches(entry.name)) {
+                            continue
+                        }
+                        val copy = ZipEntry("$namespace/${entry.name}").apply {
+                            time = 0L
+                            method = ZipEntry.STORED
+                            size = entry.size
+                            crc = entry.crc
+                        }
+                        output.putNextEntry(copy)
+                        source.getInputStream(entry).use { it.copyTo(output) }
+                        output.closeEntry()
                     }
                 }
             }
@@ -120,12 +111,70 @@ publishing {
     }
 }
 
-class Log4JConfigTransformer(private val resourcesDir: File?) : ResourceTransformer {
-    override fun canTransformResource(element: FileTreeElement): Boolean {
-        return element.name == "log4j2.xml" && element.file.parentFile != resourcesDir
-    }
+val probeNotices = tasks.register<BundleProbeNotices>("bundleProbeNotices") {
+    // Read the same artifacts as Shadow before duplicate-name filtering loses their provenance.
+    val runtimeArtifacts = probeRuntime.flatMap { it.incoming.artifacts.resolvedArtifacts }
+    archives.set(runtimeArtifacts.zip(shade.incoming.artifacts.resolvedArtifacts) { runtime, cli ->
+        (runtime + cli).map { artifact ->
+            val module = artifact.id.componentIdentifier as ModuleComponentIdentifier
+            val namespace = "${module.group}/${module.module}/${module.version}/${artifact.file.name}"
+            ProbeDependencyArchive(namespace, artifact.file)
+        }.distinct().sortedBy { it.namespace }
+    })
+    bundle.set(layout.buildDirectory.file("generated/probe/dependency-notices.zip"))
+}
 
-    override fun transform(context: TransformerContext) {}
-    override fun hasTransformedResource(): Boolean = true
-    override fun modifyOutputStream(os: ZipOutputStream, preserveFileTimestamps: Boolean) {}
+tasks {
+    jar {
+        manifest.attributes(
+            "Main-Class" to "org.sinytra.connector.transformer.runner.cli.Main",
+            "Implementation-Version" to project.version
+        )
+    }
+    shadowJar {
+        configurations = probeRuntime.map { listOf(it, shade) }
+        from(runner.output)
+        from(rootProject.file("src/main/resources/META-INF/licenses")) { into("META-INF/licenses") }
+        from(probeNotices.flatMap { it.bundle }.map { zipTree(it.asFile) }) {
+            into(ProbeLegalResources.DIRECTORY)
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+        }
+        // Some shaded libraries ship no license file. Keep their notices out of the thin library.
+        from("src/runner/legal") {
+            into(ProbeLegalResources.DIRECTORY)
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+        }
+        filesMatching(listOf("META-INF/services/**", "META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat")) {
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
+        transform<Log4j2PluginsCacheFileTransformer>()
+        mergeServiceFiles()
+        val connectorLicense = rootProject.file("LICENSE")
+        eachFile {
+            // Keep only the scoped copies of dependency notices, not Shadow's original flat entries.
+            if (path == relativeSourcePath.pathString && ProbeLegalResources.matches(path) && file != connectorLicense) {
+                exclude()
+            }
+            // The command-line tool owns its logging configuration.
+            if (path == "log4j2.xml" && file.parentFile != runner.output.resourcesDir) {
+                exclude()
+            }
+        }
+    }
+    test {
+        val distribution = shadowJar.flatMap { it.archiveFile }
+        val library = jar.flatMap { it.archiveFile }
+        inputs.files(distribution, library)
+        systemProperty("connector.probe.distribution", distribution.get().asFile.absolutePath)
+        systemProperty("connector.probe.library", library.get().asFile.absolutePath)
+    }
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("mavenJava") {
+            suppressAllPomMetadataWarnings()
+            from(components["java"])
+        }
+    }
 }

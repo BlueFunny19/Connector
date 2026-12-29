@@ -1,15 +1,19 @@
 package org.sinytra.connector.transformer.jar;
 
-import net.neoforged.art.api.ClassProvider;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.ClassNode;
-import org.sinytra.adapter.api.ClassLookup;
-
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class SimpleClassLookup implements ClassLookup {
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+
+import net.neoforged.art.api.ClassProvider;
+
+import org.sinytra.adapter.api.ClassLookup;
+
+public final class SimpleClassLookup implements ClassLookup, Closeable {
     private final ClassProvider upstream;
 
     private final Map<String, Optional<ClassNode>> classCache = new ConcurrentHashMap<>();
@@ -19,13 +23,18 @@ public class SimpleClassLookup implements ClassLookup {
     }
 
     @Override
+    public void close() throws IOException {
+        this.upstream.close();
+    }
+
+    @Override
     public Optional<ClassNode> getClass(String name) {
         return this.classCache.computeIfAbsent(name, s -> this.upstream.getClassBytes(name)
-            .map(data -> {
-                ClassReader reader = new ClassReader(data);
-                ClassNode node = new ClassNode();
-                reader.accept(node, 0);
-                return node;
-            }));
+                .map(data -> {
+                    ClassReader reader = new ClassReader(data);
+                    ClassNode node = new ClassNode();
+                    reader.accept(node, 0);
+                    return node;
+                }));
     }
 }

@@ -1,0 +1,27 @@
+Third-party notices for SRGUtils in Probe
+
+NeoForged SRGUtils
+==================
+net.neoforged:srgutils:1.0.10
+Upstream project: https://github.com/NeoForged/SRGUtils
+Release source archive:
+https://maven.neoforged.net/releases/net/neoforged/srgutils/1.0.10/srgutils-1.0.10-sources.jar
+
+Copyright (c) Forge Development LLC and contributors
+
+The release POM identifies NeoForged (contact@neoforged.net) as developer.
+The release POM and source headers specify LGPL-2.1-only; see LGPL-2.1.txt
+in this directory.
+
+Minecraft Forge SRG Utils
+=========================
+net.minecraftforge:srgutils:0.4.15
+Upstream project: https://github.com/MinecraftForge/SrgUtils
+Release source archive (NeoForged Maven mirror):
+https://maven.neoforged.net/releases/net/minecraftforge/srgutils/0.4.15/srgutils-0.4.15-sources.jar
+
+Copyright (c) Forge Development LLC and contributors
+
+The release POM identifies Lex Manos (LexManos) as developer and names
+LGPLv2.1. The release source headers specify LGPL-2.1-only; see
+LGPL-2.1.txt in this directory.

@@ -1,0 +1,16 @@
+org.sinytra:forgified-fabric-loader:2.5.90+0.19.5+26.1.2
+Upstream: https://github.com/Sinytra/ForgifiedFabricLoader
+Release sources: https://maven.su5ed.dev/releases/org/sinytra/forgified-fabric-loader/2.5.90+0.19.5+26.1.2/forgified-fabric-loader-2.5.90+0.19.5+26.1.2-sources.jar
+Based on Fabric Loader 0.19.5: https://github.com/FabricMC/fabric-loader/tree/0.19.5
+
+Copyright 2016 FabricMC
+Licensed under the Apache License, Version 2.0.
+Full text: META-INF/licenses/Apache-2.0.txt
+
+The repackaged Gson files in net.fabricmc.loader.impl.lib.gson
+(JsonReader.java, JsonScope.java, JsonToken.java, MalformedJsonException.java)
+carry the following copyright and modification notices under the same license:
+
+Copyright (C) 2010 Google Inc.
+Copyright (c) 2020 FabricMC
+This file has been modified by the Fabric project (repackage, minor changes).

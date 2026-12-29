@@ -1,12 +1,23 @@
 package org.sinytra.connector.locator;
 
+import java.lang.module.ModuleDescriptor;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Filter;
+import org.apache.logging.log4j.core.config.Configuration;
+import org.apache.logging.log4j.core.filter.MarkerFilter;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
 import net.neoforged.fml.ModLoadingException;
 import net.neoforged.fml.jarcontents.JarContents;
-import net.neoforged.fml.loading.mixin.MixinFacade;
+import net.neoforged.fml.jarmoduleinfo.JarModuleInfo;
 import net.neoforged.fml.loading.progress.StartupNotificationManager;
 import net.neoforged.neoforgespi.language.IConfigurable;
 import net.neoforged.neoforgespi.language.IModFileInfo;
@@ -14,11 +25,7 @@ import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.locating.IModFile;
 import net.neoforged.neoforgespi.locating.IModFileReader;
 import net.neoforged.neoforgespi.locating.ModFileDiscoveryAttributes;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.core.Filter;
-import org.apache.logging.log4j.core.config.Configuration;
-import org.apache.logging.log4j.core.filter.MarkerFilter;
-import org.jetbrains.annotations.Nullable;
+
 import org.sinytra.connector.ConnectorEarlyLoader;
 import org.sinytra.connector.service.ConnectorForkJoinThreadFactory;
 import org.sinytra.connector.transformer.jar.MetadataReader;
@@ -26,9 +33,6 @@ import org.sinytra.connector.util.ConnectorConfig;
 import org.sinytra.connector.util.ConnectorUtil;
 import org.sinytra.connector.util.CrashReportHeader;
 import org.sinytra.launchpad.api.Constants;
-import org.slf4j.Logger;
-
-import java.util.*;
 
 public class ConnectorModFileReader implements IModFileReader {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -41,7 +45,6 @@ public class ConnectorModFileReader implements IModFileReader {
         injectLogMarkers();
         CrashReportHeader.registerCrashLogInfo();
         ConnectorForkJoinThreadFactory.install();
-        new MixinFacade();
 
         FabricLoaderImpl.INSTANCE.ignoreMods(ConnectorConfig.INSTANCE.get().hiddenMods());
         FabricLoaderImpl.INSTANCE.aliasMods(ConnectorConfig.INSTANCE.get().globalModAliases());
@@ -70,7 +73,8 @@ public class ConnectorModFileReader implements IModFileReader {
         }
     }
 
-    private IModFile readModFile(JarContents jar, ModFileDiscoveryAttributes attributes) {
+    @Nullable
+    static IModFile readModFile(JarContents jar, ModFileDiscoveryAttributes attributes) {
         if (!jar.containsFile(MetadataReader.FMJ)) {
             return null;
         }
@@ -84,13 +88,29 @@ public class ConnectorModFileReader implements IModFileReader {
             return null;
         }
 
-        // Check if mod is a valid candidate
-        if (shouldIgnoreMod(metadata)) {
+        // Defer native JarJar's generated libraries as well so they compete with Fabric's copies.
+        // The selected library still belongs on FML's plugin classpath.
+        IModFile parent = attributes.parent();
+        boolean generated = MetadataReader.isGeneratedLibraryJarMetadata(jar.getManifest(), metadata);
+        boolean nativeLibrary = generated && parent != null
+                && (!(parent.getModFileInfo() instanceof StubModFileInfo stub) || stub.nativeLibrary());
+        if (!nativeLibrary && shouldIgnoreMod(metadata)) {
             LOGGER.debug("Skipping loading mod {}", metadata.getId());
             return null;
         }
 
-        return IModFile.create(jar, m -> manifestParser(m, metadata), IModFile.Type.MOD, attributes.withReader(this));
+        JarModuleInfo module = JarModuleInfo.from(jar);
+        String discoveryName = module.name();
+        if (parent == null && !generated && !jar.containsFile("module-info.class")
+                && jar.getManifest().getMainAttributes().getValue("Automatic-Module-Name") == null) {
+            // FML deduplicates roots before dependency discovery. Disambiguate different Fabric IDs that
+            // happen to have the same filename-derived name without splitting duplicate roots of one ID.
+            String id = HexFormat.of().formatHex(metadata.getId().getBytes(StandardCharsets.UTF_8));
+            discoveryName = "connector.discovery." + discoveryName + ".id" + id;
+        }
+        var discoveryModule = new DiscoveryModuleInfo(discoveryName, module.version());
+        return IModFile.create(jar, discoveryModule, m -> new StubModFileInfo(m, metadata, nativeLibrary),
+                IModFile.Type.MOD, attributes);
     }
 
     private static boolean shouldIgnoreMod(LoaderModMetadata metadata) {
@@ -98,27 +118,24 @@ public class ConnectorModFileReader implements IModFileReader {
             return true;
         }
 
-        boolean launchpadCompatible = Optional.ofNullable(metadata.getCustomValue(Constants.ENABLE_LAUNCHPAD))
-            .map(CustomValue::getAsBoolean)
-            .orElse(false);
-        if (launchpadCompatible) {
-            return true;
-        }
-
-        return false;
+        CustomValue launchpad = metadata.getCustomValue(Constants.ENABLE_LAUNCHPAD);
+        return launchpad != null && launchpad.getType() == CustomValue.CvType.BOOLEAN && launchpad.getAsBoolean();
     }
 
     private static void injectLogMarkers() {
         // Deconstruct grouped log markers system property
         String markerselection = System.getProperty("connector.logging.markers", "");
-        Arrays.stream(markerselection.split(",")).forEach(marker -> System.setProperty("connector.logging.marker." + marker.toLowerCase(Locale.ROOT), "ACCEPT"));
+        Arrays.stream(markerselection.split(",")).forEach(
+                marker -> System.setProperty("connector.logging.marker." + marker.toLowerCase(Locale.ROOT), "ACCEPT"));
 
         // Obtain a reference to the logger's Configuration object
-        org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) LogManager.getLogger(ConnectorModFileReader.class);
+        org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) LogManager
+                .getLogger(ConnectorModFileReader.class);
         Configuration config = logger.getContext().getConfiguration();
 
         // Add a marker filter to the logger's configuration
-        config.addFilter(MarkerFilter.createFilter("MIXINPATCH", parseLogMarker("connector.logging.marker.mixinpatch"), Filter.Result.NEUTRAL));
+        config.addFilter(MarkerFilter.createFilter("MIXINPATCH", parseLogMarker("connector.logging.marker.mixinpatch"),
+                Filter.Result.NEUTRAL));
 
         // Reconfigure the logger with the updated configuration
         logger.getContext().updateLoggers();
@@ -129,22 +146,17 @@ public class ConnectorModFileReader implements IModFileReader {
         return Filter.Result.valueOf(value);
     }
 
-    private static IModFileInfo manifestParser(IModFile mod, LoaderModMetadata metadata) {
-        IConfigurable dummy = new IConfigurable() {
-            @Override
-            public <T> Optional<T> getConfigElement(String... key) {
-                return Optional.empty();
-            }
-
-            @Override
-            public List<? extends IConfigurable> getConfigList(String... key) {
-                return Collections.emptyList();
-            }
-        };
-        return new StubModFileInfo(mod, metadata, dummy);
+    private record DiscoveryModuleInfo(String name, @Nullable String version) implements JarModuleInfo {
+        @Override
+        public ModuleDescriptor createDescriptor(JarContents contents) {
+            throw new IllegalStateException("Discovery stub was not replaced: " + contents.getPrimaryPath());
+        }
     }
 
-    public record StubModFileInfo(IModFile mod, LoaderModMetadata metadata, IConfigurable configurable) implements IModFileInfo, IConfigurable {
+    public record StubModFileInfo(IModFile mod, LoaderModMetadata metadata, boolean nativeLibrary)
+            implements
+                IModFileInfo,
+                IConfigurable {
         @Override
         public <T> Optional<T> getConfigElement(String... strings) {
             return Optional.empty();
@@ -152,7 +164,7 @@ public class ConnectorModFileReader implements IModFileReader {
 
         @Override
         public List<? extends IConfigurable> getConfigList(String... strings) {
-            return null;
+            return List.of();
         }
 
         @Override
@@ -192,18 +204,17 @@ public class ConnectorModFileReader implements IModFileReader {
 
         @Override
         public IConfigurable getConfig() {
-            return configurable;
+            return this;
         }
 
-        // These Should never be called as it's only called from ModJarMetadata.version and we bypass that
         @Override
         public String versionString() {
-            return null;
+            return metadata.getVersion().getFriendlyString();
         }
 
         @Override
         public List<String> usesServices() {
-            return null;
+            return List.of();
         }
 
         @Override

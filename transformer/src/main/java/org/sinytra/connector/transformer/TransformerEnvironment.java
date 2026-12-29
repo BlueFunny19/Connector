@@ -1,15 +1,17 @@
 package org.sinytra.connector.transformer;
 
-import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
-import net.neoforged.art.api.ClassProvider;
-import org.jetbrains.annotations.Nullable;
-import org.sinytra.adapter.api.ClassLookup;
-import org.sinytra.connector.transformer.transform.TransformProgressMeter;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import org.jetbrains.annotations.Nullable;
+
+import net.neoforged.art.api.ClassProvider;
+
+import org.sinytra.adapter.api.ClassLookup;
+import org.sinytra.connector.transformer.transform.TransformProgressMeter;
 
 public interface TransformerEnvironment {
     Path getAuditReportPath();
@@ -32,6 +34,8 @@ public interface TransformerEnvironment {
 
     int getFabricMixinCompatibility(LoaderModMetadata metadata);
 
+    /** Return null to reanalyze the inputs without reading or publishing a cache entry. */
+    @Nullable
     String getJarCacheVersion();
 
     @Nullable

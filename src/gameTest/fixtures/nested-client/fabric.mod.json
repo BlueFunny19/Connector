@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "connector-test-client",
+  "version": "1.0.0",
+  "name": "Connector Nested Client Fixture",
+  "environment": "client"
+}

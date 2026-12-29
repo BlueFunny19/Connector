@@ -1,166 +1,227 @@
 package org.sinytra.connector.transformer.runner;
 
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.Multimap;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import com.google.common.io.MoreFiles;
+import com.google.common.io.RecursiveDeleteOption;
 import net.fabricmc.loader.impl.Constants;
-import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
-import net.neoforged.fml.jarcontents.JarContents;
-import net.neoforged.fml.loading.moddiscovery.readers.JarModsDotTomlModFileReader;
-import net.neoforged.neoforgespi.locating.IModFile;
-import net.neoforged.neoforgespi.locating.IModFileReader;
-import net.neoforged.neoforgespi.locating.ModFileDiscoveryAttributes;
 import org.jetbrains.annotations.Nullable;
-import org.sinytra.connector.transformer.jar.JarTransformer;
-import org.sinytra.connector.transformer.jar.MetadataReader;
-import org.sinytra.connector.transformer.runner.discovery.JarInspector;
-import org.sinytra.connector.transformer.runner.discovery.ProbeModDiscoverer;
-import org.sinytra.connector.transformer.transform.TransformerUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.launch.MixinBootstrap;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import net.neoforged.art.api.ClassProvider;
+import net.neoforged.fml.jarcontents.JarContents;
+import net.neoforged.fml.loading.moddiscovery.readers.JarModsDotTomlModFileReader;
+import net.neoforged.neoforgespi.locating.IModFileReader;
+import net.neoforged.neoforgespi.locating.ModFileDiscoveryAttributes;
 
-import static org.sinytra.connector.transformer.transform.TransformerUtil.rethrowFunction;
-import static org.sinytra.connector.transformer.transform.TransformerUtil.uncheck;
+import org.sinytra.connector.transformer.jar.JarTransformer;
+import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
+import org.sinytra.connector.transformer.jar.MetadataReader;
+import org.sinytra.connector.transformer.jar.SimpleClassLookup;
+import org.sinytra.connector.transformer.runner.discovery.JarInspector;
+import org.sinytra.connector.transformer.runner.discovery.ProbeModDiscoverer;
+import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
 
 public class PortableTransformerFrontend {
     private static final Logger LOGGER = LoggerFactory.getLogger(PortableTransformerFrontend.class);
     private static final IModFileReader READER = new JarModsDotTomlModFileReader();
-    private static boolean initialized;
+    private static final Pattern GAME_VERSION = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]*");
 
-    public record ModPathTuple(List<Path> fabric, List<Path> other) {
+    public record TransformOutput(boolean success, @Nullable String primaryModid) {
     }
 
-    public record TransformOutput(boolean success, String primaryModid) {
-    }
-
-    public TransformOutput transform(List<Path> sources, Path outputDir, Path primarySource, Path cleanPath, List<Path> classPath, String gameVersion) throws Exception {
-        if (!initialized) {
-            MixinBootstrap.init();
-            initialized = true;
-        }
-
-        if (!Files.exists(cleanPath)) {
-            throw new RuntimeException("Clean path file does not exist");
-        }
-
+    public TransformOutput transform(List<Path> sources, Path outputDir, Path primarySource, Path cleanPath,
+            List<Path> classPath, String gameVersion) throws IOException {
         Files.createDirectories(outputDir);
-        Path tempDir = outputDir.resolve("temp");
-        Files.createDirectories(tempDir);
+        Path auditLog = outputDir.resolve("audit_log.txt");
+        Path generatedJar = outputDir.resolve("generated.jar");
+        Path generatedStamp = outputDir.resolve("generated.jar.input");
+        var previousArtifacts = List.of(auditLog, generatedJar, generatedStamp);
+        for (Path artifact : previousArtifacts) {
+            checkOutputPath(artifact, sources, cleanPath, classPath);
+        }
+        for (Path artifact : previousArtifacts) {
+            Files.deleteIfExists(artifact);
+        }
 
-        Path auditLogPath = outputDir.resolve("audit_log.txt");
-        Path generatedJarPath = outputDir.resolve("generated.jar");
+        validateInputs(sources, cleanPath, classPath, gameVersion);
+        Path primaryPath = primarySource.toRealPath();
+        try (var clean = openCleanClassLookup(cleanPath);
+                var extraction = new ExtractionDirectory(Files.createTempDirectory(outputDir, ".probe-nested-"))) {
+            // Keep ownership here, including when a native conflict skips transformation.
+            var environment = new PortableRuntimeEnvironment(outputDir, auditLog, () -> clean::getClass, generatedJar,
+                    gameVersion);
+            var libraries = new ArrayList<>(classPath);
+            var discovered = new JarInspector(environment, extraction.path()).discover(sources, libraries);
+            var primary = discovered.stream()
+                    .filter(jar -> jar.path().equals(primaryPath))
+                    .findFirst()
+                    .orElseThrow(
+                            () -> new IllegalArgumentException("Primary source is not a Fabric mod: " + primarySource));
+            String primaryModid = primary.metadata().modMetadata().getId();
 
-        PortableRuntimeEnvironment environment = new PortableRuntimeEnvironment(outputDir, auditLogPath, cleanPath, generatedJarPath, gameVersion);
-        JarTransformer transformer = new JarTransformer(environment);
-        JarInspector inspector = new JarInspector(transformer, tempDir);
+            var transformer = new JarTransformer(environment);
+            var candidates = new ArrayList<TransformableJar>(discovered.size());
+            for (var jar : discovered) {
+                candidates
+                        .add(transformer.cacheTransformableJar(jar.path().toFile(), jar.metadata(), jar.outputName()));
+            }
+            invalidateTransformedJars(candidates, sources, cleanPath, classPath);
 
-        ModPathTuple jars = filterFabricJars(sources);
+            List<Path> resolved = ProbeModDiscoverer.resolveClassPath(libraries, extraction.path());
+            NativeLibraries librariesInfo = scanNativeLibraries(resolved);
+            if (isProvidedByNativeMod(primaryModid, librariesInfo.ids())) {
+                LOGGER.error("Primary mod {} is already provided by a native mod", primaryModid);
+                return new TransformOutput(false, primaryModid);
+            }
 
-        List<JarTransformer.TransformableJar> discoveredJars = jars.fabric().stream()
-            .map(rethrowFunction(src -> transformer.cacheTransformableJar(src.toFile())))
-            .toList();
-
-        JarTransformer.TransformableJar primaryJar = discoveredJars.stream()
-            .filter(j -> j.input().toPath().equals(primarySource))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("Primary source " + primarySource + " is not a Fabric mod"));
-        String primaryModid = primaryJar.modPath().metadata().modMetadata().getId();
-
-        // Prepare jars
-        Multimap<JarTransformer.TransformableJar, JarTransformer.TransformableJar> parentToChildren = HashMultimap.create();
-        List<Path> nativeNestedJars = new ArrayList<>();
-        Stream<JarTransformer.TransformableJar> discoveredNestedJars = discoveredJars.stream()
-            .flatMap(jar -> {
-                LoaderModMetadata metadata = jar.modPath().metadata().modMetadata();
-                return inspector.discoverNestedJarsRecursive(jar, metadata.getJars(), parentToChildren, nativeNestedJars);
-            });
-        List<JarTransformer.TransformableJar> allJars = Stream.concat(discoveredJars.stream(), discoveredNestedJars).toList();
-
-        List<Path> runtimeJars = new ArrayList<>(classPath);
-        runtimeJars.addAll(jars.other());
-        runtimeJars.addAll(nativeNestedJars);
-        List<Path> resolvedClassPath = new ArrayList<>(ProbeModDiscoverer.resolveClassPath(runtimeJars, tempDir));
-
-        IModFile coremods = findCoremodsLibrary(resolvedClassPath);
-        environment.setCoremodsFile(coremods);
-
-        Collection<String> loadedModIDs = getLoadedModIDs(resolvedClassPath);
-
-        List<JarTransformer.TransformableJar> finalCandidates = allJars.stream()
-            .filter(j -> !loadedModIDs.contains(j.modPath().metadata().modMetadata().getId()))
-            .toList();
-
-        // Run transformation
-        try {
-            List<JarTransformer.TransformedFabricModPath> results = transformer.transform(finalCandidates, resolvedClassPath);
-            boolean success = results.stream()
-                .allMatch(result -> result.auditTrail() == null || !result.auditTrail().hasFailingMixins());
-            return new TransformOutput(success, primaryModid);
-        } catch (Throwable t) {
-            LOGGER.error("Failed to transform sources", t);
-            return new TransformOutput(false, primaryModid);
+            candidates.removeIf(
+                    jar -> isProvidedByNativeMod(jar.modPath().metadata().modMetadata().getId(), librariesInfo.ids()));
+            Path coremodsPath = librariesInfo.coremods();
+            try (JarContents coremods = coremodsPath != null ? JarContents.ofPath(coremodsPath) : null) {
+                if (coremods != null) {
+                    environment.setCoremodsFile(READER.read(coremods, ModFileDiscoveryAttributes.DEFAULT));
+                }
+                MixinBootstrap.init();
+                return analyze(transformer, candidates, resolved, primaryModid);
+            }
         }
     }
 
-    public ModPathTuple filterFabricJars(List<Path> paths) throws IOException {
-        List<Path> fabricJars = new ArrayList<>();
-        List<Path> otherJars = new ArrayList<>();
+    private static SimpleClassLookup openCleanClassLookup(Path clean) throws IOException {
+        try {
+            return new SimpleClassLookup(ClassProvider.fromPaths(clean));
+        } catch (RuntimeException e) {
+            if (e.getCause() instanceof IOException) {
+                throw new IOException("Cannot read clean Minecraft jar: " + clean, e);
+            }
+            throw e;
+        }
+    }
 
+    private static void validateInputs(List<Path> sources, Path clean, List<Path> classPath, String gameVersion) {
+        if (!GAME_VERSION.matcher(gameVersion).matches()) {
+            throw new IllegalArgumentException("Invalid game version for output filenames: " + gameVersion);
+        }
+        if (!Files.isRegularFile(clean) || !Files.isReadable(clean)) {
+            throw new IllegalArgumentException("Clean Minecraft jar is not a readable file: " + clean);
+        }
+        for (Path source : sources) {
+            if (!Files.isRegularFile(source) || !Files.isReadable(source)) {
+                throw new IllegalArgumentException("Source jar is not a readable file: " + source);
+            }
+        }
+        for (Path library : classPath) {
+            if (!(Files.isRegularFile(library) || Files.isDirectory(library)) || !Files.isReadable(library)) {
+                throw new IllegalArgumentException("Classpath entry is not a readable file or directory: " + library);
+            }
+        }
+    }
+
+    private static void invalidateTransformedJars(List<TransformableJar> candidates, List<Path> sources, Path clean,
+            List<Path> classPath) throws IOException {
+        var artifacts = new ArrayList<Path>(candidates.size() * 2);
+        for (var candidate : candidates) {
+            Path jar = candidate.modPath().path();
+            Path stamp = jar.resolveSibling(jar.getFileName() + ".input");
+            checkOutputPath(jar, sources, clean, classPath);
+            checkOutputPath(stamp, sources, clean, classPath);
+            artifacts.add(jar);
+            artifacts.add(stamp);
+        }
+        for (Path artifact : artifacts) {
+            Files.deleteIfExists(artifact);
+        }
+    }
+
+    public static void checkOutputPath(Path output, List<Path> sources, Path clean, List<Path> classPath)
+            throws IOException {
+        if (!Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (!Files.isRegularFile(output, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Probe output is not a regular file: " + output);
+        }
+        if (isSameFile(output, clean)) {
+            throw new IOException("Probe output would overwrite an input: " + output);
+        }
+        for (Path source : sources) {
+            if (isSameFile(output, source)) {
+                throw new IOException("Probe output would overwrite an input: " + output);
+            }
+        }
+        for (Path library : classPath) {
+            if (isSameFile(output, library)) {
+                throw new IOException("Probe output would overwrite an input: " + output);
+            }
+        }
+    }
+
+    private static boolean isSameFile(Path output, Path input) throws IOException {
+        return Files.exists(input) && Files.isSameFile(output, input);
+    }
+
+    private static TransformOutput analyze(JarTransformer transformer, List<TransformableJar> candidates,
+            List<Path> libraries, String primaryModid) {
+        var results = transformer.transform(candidates, libraries);
+        boolean success = results.size() == candidates.size() && results.stream()
+                .noneMatch(JarTransformer.TransformedFabricModPath::hasFailingMixins);
+        return new TransformOutput(success, primaryModid);
+    }
+
+    private static boolean isProvidedByNativeMod(String id, Set<String> nativeIds) {
+        return nativeIds.contains(id) || nativeIds.contains(FabricMetadataTransformer.normalizeModId(id));
+    }
+
+    record NativeLibraries(Set<String> ids, @Nullable Path coremods) {
+    }
+
+    static NativeLibraries scanNativeLibraries(List<Path> paths) throws IOException {
+        var ids = new HashSet<String>();
+        Path coremods = null;
         for (Path path : paths) {
             try (JarContents jar = JarContents.ofPath(path)) {
-                if (jar.containsFile(TransformerUtil.FABRIC_MOD_JSON) && !MetadataReader.isNeoForgeMod(jar)) {
-                    fabricJars.add(path);
-                } else {
-                    otherJars.add(path);
+                // Extracted libraries and symlink targets need not retain their published filenames.
+                var manifest = jar.getManifest();
+                if (coremods == null && manifest != null
+                        && "neoforge.coremods".equals(manifest.getMainAttributes().getValue("Automatic-Module-Name"))) {
+                    coremods = path;
+                }
+                // Manifest-only libraries cannot provide mod IDs.
+                if (jar.containsFile(JarModsDotTomlModFileReader.MODS_TOML) && MetadataReader.isNeoForgeMod(jar)) {
+                    var modFile = READER.read(jar, ModFileDiscoveryAttributes.DEFAULT);
+                    if (modFile != null) {
+                        for (var mod : modFile.getModInfos()) {
+                            ids.add(mod.getModId());
+                            if (mod.getModProperties().get(Constants.PROVIDES) instanceof List<?> aliases) {
+                                for (var alias : aliases) {
+                                    if (alias instanceof String id) {
+                                        ids.add(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-
-        return new ModPathTuple(fabricJars, otherJars);
+        return new NativeLibraries(ids, coremods);
     }
 
-    private Collection<String> getLoadedModIDs(List<Path> paths) {
-        List<IModFile> modFiles = paths.stream()
-            .map(p -> uncheck(() -> READER.read(JarContents.ofPath(p), ModFileDiscoveryAttributes.DEFAULT)))
-            .filter(Objects::nonNull)
-            .toList();
-
-        return modFiles.stream()
-            .flatMap(f -> f.getModInfos().stream())
-            .flatMap(m -> {
-                Set<String> ids = new HashSet<>();
-                ids.add(m.getModId());
-
-                List<String> provides = (List<String>) m.getModProperties().get(Constants.PROVIDES);
-                if (provides != null) {
-                    ids.addAll(provides);
-                }
-
-                return ids.stream();
-            })
-            .collect(Collectors.toUnmodifiableSet());
-    }
-
-    @Nullable
-    private IModFile findCoremodsLibrary(List<Path> paths) {
-        return paths.stream()
-            .filter(p -> p.getFileName().toString().contains("net.neoforged.neoforge-coremods"))
-            .map(p -> {
-                try {
-                    return READER.read(JarContents.ofPath(p), ModFileDiscoveryAttributes.DEFAULT);
-                } catch (IOException e) {
-                    LOGGER.error("Error reading mod file", e);
-                    return null;
-                }
-            })
-            .findFirst()
-            .orElse(null);
+    private record ExtractionDirectory(Path path) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            MoreFiles.deleteRecursively(this.path, RecursiveDeleteOption.ALLOW_INSECURE);
+        }
     }
 }

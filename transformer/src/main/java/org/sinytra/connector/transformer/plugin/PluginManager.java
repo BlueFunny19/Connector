@@ -1,91 +1,119 @@
 package org.sinytra.connector.transformer.plugin;
 
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import com.google.common.hash.Hashing;
+import com.google.common.io.MoreFiles;
 import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import net.neoforged.art.api.Transformer;
-import net.neoforged.fml.loading.LogMarkers;
-import net.neoforged.fml.util.ServiceLoaderUtil;
+
 import org.sinytra.adapter.api.MethodPatch;
 import org.sinytra.connector.transformer.api.TransformerContext;
 import org.sinytra.connector.transformer.api.TransformerPlugin;
 import org.sinytra.connector.transformer.api.TransformerRegistrar;
-import org.slf4j.Logger;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.ServiceConfigurationError;
-import java.util.ServiceLoader;
-import java.util.function.Consumer;
-import java.util.stream.Stream;
-
-public class PluginManager {
+public final class PluginManager {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private static PluginManager instance;
-
     private final List<TransformerPlugin> plugins;
+    private final String cacheVersion;
 
-    public PluginManager(List<TransformerPlugin> plugins) {
-        this.plugins = plugins;
+    public static PluginManager load(String cacheVersion) {
+        // FML discovers plugins in the early service loader, before the game loader exists.
+        return load(cacheVersion, TransformerPlugin.class.getClassLoader());
     }
 
-    public static PluginManager getInstance() {
-        return Objects.requireNonNull(instance, "Plugin manager not initialized");
+    static PluginManager load(String cacheVersion, ClassLoader loader) {
+        var plugins = new ArrayList<TransformerPlugin>();
+        var providers = ServiceLoader.load(TransformerPlugin.class, loader).stream().iterator();
+        while (providers.hasNext()) {
+            var provider = providers.next();
+            try {
+                plugins.add(provider.get());
+            } catch (ServiceConfigurationError e) {
+                LOGGER.warn("Unable to instantiate transformer plugin {}; skipping it", provider.type().getName(), e);
+            }
+        }
+
+        if (plugins.stream().noneMatch(BuiltinConnectorPlugin.class::isInstance)) {
+            throw new IllegalStateException("Connector's built-in transformer plugin is missing: "
+                    + BuiltinConnectorPlugin.class.getName());
+        }
+
+        return new PluginManager(plugins, cacheVersion);
     }
 
-    public static void initialize() {
-        List<TransformerPlugin> plugins = loadServices(TransformerPlugin.class);
+    private PluginManager(List<TransformerPlugin> plugins, String cacheVersion) {
+        this.plugins = List.copyOf(plugins);
+        var version = new StringBuilder(cacheVersion);
+        var byName = new HashMap<String, TransformerPlugin>();
 
-        instance = new PluginManager(plugins);
+        for (TransformerPlugin plugin : this.plugins) {
+            String name = plugin.name();
+            TransformerPlugin previous = byName.putIfAbsent(name, plugin);
+            if (previous != null) {
+                throw new IllegalStateException("Duplicate transformer plugin " + name + ": "
+                        + previous.getClass().getName() + " and " + plugin.getClass().getName());
+            }
+
+            LOGGER.debug("Loaded transformer plugin {} ({})", name, plugin.getClass().getName());
+            if (!(plugin instanceof BuiltinConnectorPlugin)) {
+                version.append(',').append(name).append('=').append(pluginVersion(plugin));
+            }
+        }
+
+        this.cacheVersion = version.toString();
+    }
+
+    public String cacheVersion() {
+        return this.cacheVersion;
     }
 
     public List<MethodPatch> gatherMethodPatches(TransformerContext context) {
         PatchRegistrarImpl registrar = new PatchRegistrarImpl();
-
         for (TransformerPlugin plugin : this.plugins) {
             plugin.registerPatches(registrar, context);
         }
-
         return registrar.getSortedPatches();
     }
 
-    public List<Transformer> gatherJarTranformers(TransformerContext context, Consumer<TransformerRegistrar> extras) {
+    public List<Transformer> gatherJarTransformers(TransformerContext context, Consumer<TransformerRegistrar> extras) {
         TransformerRegistrarImpl registrar = new TransformerRegistrarImpl();
         extras.accept(registrar);
-
         for (TransformerPlugin plugin : this.plugins) {
             plugin.registerJarTransformers(registrar, context);
         }
-
         return registrar.getSortedTransformers();
     }
 
-    private static <T> List<T> loadServices(Class<T> serviceClass) {
-        Stream<T> servicesStream = ServiceLoader.load(serviceClass).stream()
-            .map(p -> {
-                try {
-                    return p.get();
-                } catch (ServiceConfigurationError sce) {
-                    LOGGER.error("Failed to load implementation for {}", serviceClass, sce);
-                    return null;
+    private static String pluginVersion(TransformerPlugin plugin) {
+        // A plugin can ship new patch resources without changing the provider class or its version.
+        var source = plugin.getClass().getProtectionDomain().getCodeSource();
+        if (source != null && source.getLocation() != null) {
+            try {
+                var uri = source.getLocation().toURI();
+                Path path = Path.of(uri);
+                if (Files.isRegularFile(path)) {
+                    return MoreFiles.asByteSource(path).hash(Hashing.sha256()).toString();
                 }
-            })
-            .filter(Objects::nonNull);
-
-        List<T> services = servicesStream.toList();
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("Found {} implementations of {}:", services.size(), serviceClass.getSimpleName());
-            for (T service : services) {
-                String priorityPrefix = "";
-
-                LOGGER.debug(LogMarkers.CORE, "\t{}{}", priorityPrefix, identifyService(service));
+            } catch (URISyntaxException | IOException | java.nio.file.FileSystemNotFoundException e) {
+                LOGGER.warn("Unable to fingerprint transformer plugin {}", plugin.name(), e);
             }
         }
 
-        return services;
-    }
-
-    private static String identifyService(Object o) {
-        String sourcePath = ServiceLoaderUtil.identifySourcePath(o);
-        return o.getClass().getName() + " from " + sourcePath;
+        // Never reuse a previous run's transformations for a plugin loaded from an exploded directory.
+        return UUID.randomUUID().toString();
     }
 }

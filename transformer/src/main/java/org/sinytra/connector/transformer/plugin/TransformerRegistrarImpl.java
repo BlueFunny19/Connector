@@ -1,101 +1,75 @@
 package org.sinytra.connector.transformer.plugin;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
 import com.google.common.graph.GraphBuilder;
 import com.google.common.graph.MutableGraph;
-import com.mojang.logging.LogUtils;
+import org.jetbrains.annotations.Nullable;
+
 import net.neoforged.art.api.Transformer;
 import net.neoforged.fml.loading.toposort.TopologicalSort;
-import org.jetbrains.annotations.Nullable;
+
 import org.sinytra.connector.transformer.api.TransformerRegistrar;
-import org.slf4j.Logger;
 
-import java.util.*;
-
-@SuppressWarnings("UnstableApiUsage")
-public class TransformerRegistrarImpl implements TransformerRegistrar {
-    private static final Logger LOGGER = LogUtils.getLogger();
-
-    private record Registration(String name, Set<String> runsBefore, Set<String> runsAfter, OrderingHint ordering, Transformer transformer) {
-    }
-
-    private final List<Registration> registrations = new ArrayList<>();
+final class TransformerRegistrarImpl implements TransformerRegistrar {
+    private final Map<String, Registration> registrations = new LinkedHashMap<>();
 
     @Override
     public void registerBefore(String name, Set<String> runsBefore, Transformer transformer) {
-        Objects.requireNonNull(runsBefore, "runsBefore must not be null");
         register(name, runsBefore, null, transformer);
     }
 
     @Override
     public void registerAfter(String name, Set<String> runsAfter, Transformer transformer) {
-        Objects.requireNonNull(runsAfter, "runsAfter must not be null");
         register(name, null, runsAfter, transformer);
     }
 
     @Override
-    public void register(String name, @Nullable Set<String> runsBefore, @Nullable Set<String> runsAfter, OrderingHint ordering, Transformer transformer) {
-        Objects.requireNonNull(name, "name must not be null");
-        Objects.requireNonNull(ordering, "ordering must not be null");
-        Objects.requireNonNull(transformer, "transformer must not be null");
+    public void register(String name, @Nullable Set<String> runsBefore, @Nullable Set<String> runsAfter,
+            OrderingHint ordering, Transformer transformer) {
+        var registration = new Registration(
+                runsBefore == null ? Set.of() : Set.copyOf(runsBefore),
+                runsAfter == null ? Set.of() : Set.copyOf(runsAfter),
+                Objects.requireNonNull(ordering),
+                Objects.requireNonNull(transformer));
 
-        Registration registration = new Registration(
-            name,
-            Objects.requireNonNullElse(runsBefore, Set.of()),
-            Objects.requireNonNullElse(runsAfter, Set.of()),
-            ordering,
-            transformer
-        );
-
-        this.registrations.add(registration);
+        if (this.registrations.putIfAbsent(Objects.requireNonNull(name), registration) != null) {
+            throw new IllegalStateException("Duplicate transformer " + name);
+        }
     }
 
-    public List<Transformer> getSortedTransformers() {
-        HashMap<String, Registration> transformers = new HashMap<>();
-        MutableGraph<Registration> graph = GraphBuilder.directed().build();
+    @SuppressWarnings("UnstableApiUsage")
+    List<Transformer> getSortedTransformers() {
+        MutableGraph<String> graph = GraphBuilder.directed().build();
+        this.registrations.keySet().forEach(graph::addNode);
 
-        for (var transformer : this.registrations) {
-            if (transformers.containsKey(transformer.name())) {
-                LOGGER.error(
-                    "Duplicate transformers with name {}, of types {} and {}",
-                    transformer.name(),
-                    transformers.get(transformer.name()).getClass().getName(),
-                    transformer.getClass().getName()
-                );
-                throw new IllegalStateException("Duplicate transformers with name: " + transformer.name());
-            }
-
-            graph.addNode(transformer);
-            transformers.put(transformer.name(), transformer);
-        }
-
-        for (Registration self : transformers.values()) {
-            // If the targeted transformer is not present, then the ordering does not matter;
-            // this allows for e.g. ordering with transformers that may or may not be present.
-            for (var targetName : self.runsBefore()) {
-                var target = transformers.get(targetName);
-                if (target == self) {
-                    continue;
-                }
-                if (target != null) {
-                    graph.putEdge(self, target);
+        // Dependencies on optional plugins only constrain the order if both ends are present.
+        this.registrations.forEach((name, registration) -> {
+            for (String other : registration.runsBefore()) {
+                if (!name.equals(other) && this.registrations.containsKey(other)) {
+                    graph.putEdge(name, other);
                 }
             }
-            for (var targetName : self.runsAfter()) {
-                var target = transformers.get(targetName);
-                if (target == self) {
-                    continue;
-                }
-                if (target != null) {
-                    graph.putEdge(target, self);
+            for (String other : registration.runsAfter()) {
+                if (!name.equals(other) && this.registrations.containsKey(other)) {
+                    graph.putEdge(other, name);
                 }
             }
-        }
-        List<Registration> sorted = TopologicalSort.topologicalSort(
-            graph,
-            Comparator.comparing(Registration::ordering).thenComparing(Registration::name)
-        );
-        return sorted.stream()
-            .map(Registration::transformer)
-            .toList();
+        });
+
+        Comparator<String> order = Comparator.comparing((String name) -> this.registrations.get(name).ordering())
+                .thenComparing(Comparator.naturalOrder());
+        return TopologicalSort.topologicalSort(graph, order).stream()
+                .map(name -> this.registrations.get(name).transformer())
+                .toList();
+    }
+
+    private record Registration(Set<String> runsBefore, Set<String> runsAfter, OrderingHint ordering,
+            Transformer transformer) {
     }
 }

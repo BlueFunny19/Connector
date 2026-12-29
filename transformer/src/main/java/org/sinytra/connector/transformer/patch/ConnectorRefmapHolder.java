@@ -1,8 +1,8 @@
 package org.sinytra.connector.transformer.patch;
 
-import org.sinytra.adapter.api.RefmapHolder;
-
 import java.util.*;
+
+import org.sinytra.adapter.api.RefmapHolder;
 
 public class ConnectorRefmapHolder implements RefmapHolder {
     private final SimpleRefmap merged;
@@ -19,16 +19,16 @@ public class ConnectorRefmapHolder implements RefmapHolder {
     }
 
     @Override
-    public String remap(String cls, String reference) {
+    public synchronized String remap(String cls, String reference) {
         String cleanReference = reference.replace(" ", "");
         return Optional.ofNullable(this.merged.mappings.get(cls))
-            .or(() -> Optional.ofNullable(this.merged.mappings.get(cls.replace('.', '/'))))
-            .map(map -> map.get(cleanReference))
-            .orElse(reference);
+                .or(() -> Optional.ofNullable(this.merged.mappings.get(cls.replace('.', '/'))))
+                .map(map -> map.get(cleanReference))
+                .orElse(reference);
     }
 
     @Override
-    public void copyEntries(String from, String to) {
+    public synchronized void copyEntries(String from, String to) {
         copyMapEntries(this.merged, from, to);
         this.refmapFiles.forEach((name, refmap) -> {
             if (copyMapEntries(refmap, from, to)) {

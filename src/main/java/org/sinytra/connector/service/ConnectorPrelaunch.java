@@ -4,7 +4,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.language.IModLanguageLoader;
 import net.neoforged.neoforgespi.language.ModFileScanData;
-import org.sinytra.connector.ConnectorEarlyLoader;
+
 import org.sinytra.connector.locator.MixinTransformSafeguard;
 
 public class ConnectorPrelaunch implements IModLanguageLoader {
@@ -19,7 +19,6 @@ public class ConnectorPrelaunch implements IModLanguageLoader {
     public String version() {
         if (!initialized) {
             MixinTransformSafeguard.trigger();
-            ConnectorEarlyLoader.finalizeCache();
             initialized = true;
         }
         return "1.0.0";

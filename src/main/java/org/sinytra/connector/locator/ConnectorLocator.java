@@ -1,54 +1,43 @@
 package org.sinytra.connector.locator;
 
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Multimap;
-import com.mojang.logging.LogUtils;
-import com.mojang.serialization.DataResult;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.Version;
-import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
-import net.neoforged.fml.ModLoadingException;
-import net.neoforged.fml.jarcontents.JarContents;
-import net.neoforged.fml.jarmoduleinfo.JarModuleInfo;
-import net.neoforged.fml.loading.FMLLoader;
-import net.neoforged.fml.loading.LogMarkers;
-import net.neoforged.fml.loading.progress.StartupNotificationManager;
-import net.neoforged.neoforgespi.language.IModInfo;
-import net.neoforged.neoforgespi.locating.*;
-import net.neoforged.neoforgespi.locating.IModFile.Type;
-import org.apache.maven.artifact.versioning.ArtifactVersion;
-import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
-import org.jetbrains.annotations.Nullable;
-import org.sinytra.connector.ConnectorEarlyLoader;
-import org.sinytra.connector.locator.ConnectorModFileReader.StubModFileInfo;
-import org.sinytra.connector.locator.filter.SplitPackageMerger;
-import org.sinytra.connector.locator.filter.SplitPackageMerger.FilteredPaths;
-import org.sinytra.connector.locator.filter.SplitPackageMerger.SplitInputPath;
-import org.sinytra.connector.transformer.TransformerEnvironment;
-import org.sinytra.connector.transformer.jar.FabricModFileMetadata;
-import org.sinytra.connector.transformer.jar.JarTransformer;
-import org.sinytra.connector.transformer.jar.JarTransformer.FabricModPath;
-import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
-import org.sinytra.connector.transformer.jar.JarTransformer.TransformedFabricModPath;
-import org.sinytra.connector.transformer.jar.MetadataReader;
-import org.sinytra.connector.transformer.plugin.PluginManager;
-import org.sinytra.connector.transformer.transform.FabricMetadataTransformer;
-import org.sinytra.connector.util.ConnectorUtil;
-import org.sinytra.launchpad.api.FabricModFactory;
-import org.slf4j.Logger;
-
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import static org.sinytra.connector.transformer.transform.TransformerUtil.uncheck;
+import com.mojang.logging.LogUtils;
+import com.mojang.serialization.DataResult;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+import net.neoforged.fml.ModLoadingException;
+import net.neoforged.fml.jarcontents.JarContents;
+import net.neoforged.fml.loading.FMLLoader;
+import net.neoforged.fml.loading.moddiscovery.readers.JarModsDotTomlModFileReader;
+import net.neoforged.fml.loading.progress.StartupNotificationManager;
+import net.neoforged.neoforgespi.language.IModInfo;
+import net.neoforged.neoforgespi.locating.*;
+import net.neoforged.neoforgespi.locating.IModFile.Type;
+
+import org.sinytra.connector.ConnectorEarlyLoader;
+import org.sinytra.connector.locator.ConnectorModFileReader.StubModFileInfo;
+import org.sinytra.connector.locator.filter.SplitPackageMerger;
+import org.sinytra.connector.locator.filter.SplitPackageMerger.SplitInputPath;
+import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.jar.FabricModFileMetadata;
+import org.sinytra.connector.transformer.jar.JarTransformer;
+import org.sinytra.connector.transformer.jar.JarTransformer.TransformableJar;
+import org.sinytra.connector.transformer.jar.JarTransformer.TransformedFabricModPath;
+import org.sinytra.connector.transformer.jar.MetadataReader;
+import org.sinytra.connector.util.ConnectorUtil;
+import org.sinytra.launchpad.api.FabricModFactory;
 
 public class ConnectorLocator implements IDependencyLocator {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -65,24 +54,26 @@ public class ConnectorLocator implements IDependencyLocator {
         }
 
         try {
-            PluginManager.initialize();
-
+            TransformationCacheLock.acquireForLaunch();
             List<IModFile> loadedModsWithDeps = grabLocatedMods(pipeline);
-            LocationResult results = locateFabricMods(loadedModsWithDeps);
+            LocationResult results = locateFabricMods(loadedModsWithDeps, loadedMods);
 
-            if (results != null) {
-                results.mods().forEach(pipeline::addModFile);
-                ConnectorEarlyLoader.init(results.mods(), results.output());
-
-                // Create mod file for generated adapter mixins jar
-                Path generatedAdapterJar = results.generatedJarPath();
-                if (Files.exists(generatedAdapterJar)) {
-                    pipeline.addPath(generatedAdapterJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
-                }
-
-                // Remove stubs
-                loadedModsWithDeps.removeIf(m -> m.getModFileInfo() instanceof StubModFileInfo);
+            results.mods().forEach(pipeline::addModFile);
+            ConnectorEarlyLoader.init(results.mods());
+            Path generatedAdapterJar = results.generatedJarPath();
+            if (Files.isRegularFile(generatedAdapterJar)) {
+                pipeline.addPath(generatedAdapterJar, ModFileDiscoveryAttributes.DEFAULT,
+                        IncompatibleFileReporting.ERROR);
             }
+
+            loadedModsWithDeps.removeIf(mod -> {
+                if (!(mod.getModFileInfo() instanceof StubModFileInfo) && !results.replacedLibraries().contains(mod)) {
+                    return false;
+                }
+                // Other locators still receive FML's original dependency sources, even after removal.
+                FMLLoader.getCurrent().addCloseCallback(mod.getContents());
+                return true;
+            });
         } catch (ModLoadingException e) {
             // Let these pass through
             throw e;
@@ -90,218 +81,120 @@ public class ConnectorLocator implements IDependencyLocator {
             // Rethrow other exceptions
             StartupNotificationManager.addModMessage("CONNECTOR LOCATOR ERROR");
             LOGGER.error("Connector locator error", t);
-            throw new ModLoadingException(ConnectorEarlyLoader.createGenericLoadingIssue(t, "Fabric mod discovery failed"));
+            throw new ModLoadingException(
+                    ConnectorEarlyLoader.createGenericLoadingIssue(t, "Fabric mod discovery failed"));
         }
     }
 
-    @Nullable
-    private LocationResult locateFabricMods(List<IModFile> discoveredMods) {
+    private LocationResult locateFabricMods(List<IModFile> discoveredMods, List<IModFile> dependencySources)
+            throws IOException {
         List<IModFile> discoveredNeoMods = discoveredMods.stream()
-            .filter(m -> !(m.getModFileInfo() instanceof StubModFileInfo))
-            .toList();
+                .filter(m -> !(m.getModFileInfo() instanceof StubModFileInfo))
+                .toList();
 
-        // Get all existing mods
-        Collection<SimpleModInfo> loadedModInfos = getPreviouslyDiscoveredMods(discoveredNeoMods);
-        Collection<String> loadedModIds = loadedModInfos.stream()
-            .filter(mod -> !mod.library())
-            .map(SimpleModInfo::modid)
-            .collect(Collectors.toUnmodifiableSet());
-        Collection<IModFile> loadedModFiles = loadedModInfos.stream().map(SimpleModInfo::origin).toList();
-
-        List<IModFile> interest = discoveredMods.stream()
-            .filter(m -> m.getModFileInfo() instanceof StubModFileInfo)
-            .filter(m -> shouldLoadMod(m, loadedModIds))
-            .toList();
-        Collection<String> fabricModIds = interest.stream()
-            .map(m -> ((StubModFileInfo) m.getModFileInfo()).metadata().getId())
-            .collect(Collectors.toUnmodifiableSet());
-        Collection<String> allKnownMods = ImmutableSet.<String>builder().addAll(loadedModIds).addAll(fabricModIds).build();
+        Collection<String> loadedModIds = discoveredNeoMods.stream()
+                .map(IModFile::getModFileInfo)
+                .filter(Objects::nonNull)
+                .flatMap(info -> info.getMods().stream())
+                .map(IModInfo::getModId)
+                .collect(Collectors.toUnmodifiableSet());
+        List<IModFile> stubs = discoveredMods.stream()
+                .filter(m -> m.getModFileInfo() instanceof StubModFileInfo)
+                .toList();
+        Candidates candidates = selectCandidates(stubs, discoveredNeoMods, dependencySources, loadedModIds,
+                FabricLoader.getInstance().getEnvironmentType());
 
         String mcVersion = determineMcVersion(discoveredNeoMods);
-        TransformerEnvironment environment = new ConnectorTransformerEnvironment(mcVersion, findCoremodsLibarary(discoveredNeoMods), allKnownMods);
+        TransformerEnvironment environment = new ConnectorTransformerEnvironment(mcVersion,
+                findCoremodsLibrary(discoveredNeoMods), loadedModIds,
+                candidates.selected().stream().map(file -> stub(file).metadata()).toList(), discoveredNeoMods);
         JarTransformer transformer = new JarTransformer(environment);
-        
-        List<TransformableJar> candidates = buildCandiates(interest, environment, transformer);
 
-        // Collect mods that are (likely) going to be excluded by FML's UniqueModListBuilder. Exclude them from global split package filtering
-        Collection<? super IModFile> ignoredModFiles = new ArrayList<>();
+        List<IModFile> passthroughLibraries = new ArrayList<>();
+        List<TransformableJar> uniqueJars = new ArrayList<>();
+        for (IModFile candidate : candidates.selected()) {
+            if (candidates.pluginLibraries().contains(candidate)) {
+                passthroughLibraries.add(createPluginLibrary(JarContents.ofPath(candidate.getFilePath()),
+                        candidate.getDiscoveryAttributes()));
+            } else {
+                uniqueJars.add(buildCandidate(candidate, environment, transformer));
+            }
+        }
 
-        // Remove mods loaded by FML
-        List<TransformableJar> uniqueJars = handleDuplicateMods(candidates, loadedModInfos, ignoredModFiles);
+        List<IModFile> survivingMods = new ArrayList<>(discoveredNeoMods.size() + passthroughLibraries.size());
+        discoveredNeoMods.stream().filter(mod -> !candidates.replacedLibraries().contains(mod))
+                .forEach(survivingMods::add);
+        survivingMods.addAll(passthroughLibraries);
+        List<Path> renameLibs = survivingMods.stream()
+                .map(IModFile::getFilePath)
+                .toList();
 
-        // Get renamer library classpath
-        List<Path> renameLibs = loadedModFiles.stream()
-            .map(IModFile::getFilePath)
-            .toList();
-
-        // Run jar transformations (or get existing outputs from cache)
         List<TransformedFabricModPath> transformed = transformer.transform(uniqueJars, renameLibs);
 
         List<TransformedFabricModPath> failing = transformed.stream()
-            .filter(j -> j.auditTrail() != null && j.auditTrail().hasFailingMixins())
-            .toList();
+                .filter(TransformedFabricModPath::hasFailingMixins)
+                .toList();
         MixinTransformSafeguard.prepare(failing);
 
         // Deal with split packages (thanks modules)
         List<SplitInputPath> splitInput = transformed.stream()
-            .map(path -> {
-                IModFile.Type type = determineModType(path.output(), discoveredNeoMods);
-                return new SplitInputPath(path.output().path(), path.output().metadata(), type);
-            })
-            .toList();
-        List<FilteredPaths> moduleSafeJars = SplitPackageMerger.mergeSplitPackages(
-            splitInput,
-            loadedModFiles,
-            ignoredModFiles
-        );
+                .map(path -> new SplitInputPath(path.output().path(),
+                        path.output().metadata().generated() ? Type.GAMELIBRARY : Type.MOD))
+                .toList();
+        Path supplement = environment.createCachedJarPath("connector.native.package.supplement");
+        var moduleSafeJars = SplitPackageMerger.mergeSplitPackages(splitInput, survivingMods, supplement);
 
         ModFileDiscoveryAttributes attributes = ModFileDiscoveryAttributes.DEFAULT.withDependencyLocator(this);
-        List<IModFile> loadedMods = moduleSafeJars.stream()
-            .map(out -> {
-                JarContents contents = uncheck(() -> JarContents.ofFilteredPaths(out.paths()));
-                DataResult<IModFile> result = FabricModFactory.createModFile(contents, attributes, out.type());
-                return result.getOrThrow(msg -> new RuntimeException("Invalid mod file %s: %s".formatted(contents.getPrimaryPath().toString(), msg)));
-            })
-            .toList();
-
-        return new LocationResult(loadedMods, transformed, environment.getGeneratedJarPath());
-    }
-
-    // Removes any duplicates from located connector mods, as well as mods that are already located by FML.
-    private static List<TransformableJar> handleDuplicateMods(List<TransformableJar> rootMods, Collection<SimpleModInfo> loadedMods, Collection<? super IModFile> ignoredModFiles) {
-        return rootMods.stream()
-            .filter(jar -> {
-                String id = jar.modPath().metadata().modMetadata().getId();
-                List<SimpleModInfo> forgeMods = loadedMods.stream()
-                    .filter(mod -> mod.modid().equals(id))
-                    .toList();
-
-                // Add mods that are going to be excluded by FML's UniqueModListBuilder to the ignore list 
-                if (forgeMods.stream().anyMatch(SimpleModInfo::library)) {
-                    ArtifactVersion artifactVersion = new DefaultArtifactVersion(jar.modPath().metadata().modMetadata().getVersion().getFriendlyString());
-                    SimpleModInfo fabricModInfo = new SimpleModInfo(id, artifactVersion, false, null);
-
-                    // Sort mods by version, descending
-                    List<SimpleModInfo> modsByVersion = Stream.concat(Stream.of(fabricModInfo), forgeMods.stream())
-                        .sorted(Comparator.comparing(SimpleModInfo::version).reversed())
-                        .toList();
-
-                    // The fabric mod has the latest version - ignore others
-                    if (modsByVersion.getFirst() == fabricModInfo) {
-                        modsByVersion.subList(1, modsByVersion.size()).forEach(mod -> {
-                            IModFile modFile = Objects.requireNonNull(mod.origin(), "Missing mod origin for mod " + mod.modid());
-                            ignoredModFiles.add(modFile);
-                        });
-                        return true;
-                    }
-                }
-
-                if (loadedMods.stream().anyMatch(mod -> mod.modid().equals(id))) {
-                    LOGGER.info(LogMarkers.SCAN, "Ignoring duplicate mod {} in file {}", id, jar.modPath().path().toAbsolutePath());
-                    return false;
-                }
-
-                return true;
-            })
-            .toList();
-    }
-
-    private static List<TransformableJar> buildCandiates(List<IModFile> input, TransformerEnvironment environment, JarTransformer transformer) {
-        Multimap<String, ComparableModFile> byId = HashMultimap.create();
-        for (IModFile modFile : input) {
-            LoaderModMetadata metadata = ((StubModFileInfo) modFile.getModFileInfo()).metadata();
-            byId.put(metadata.getId(), new ComparableModFile(modFile, metadata.getVersion(), getNestingLevel(modFile)));
+        List<IModFile> loadedMods = new ArrayList<>(passthroughLibraries);
+        for (var out : moduleSafeJars.jars()) {
+            JarContents contents = JarContents.ofFilteredPaths(out.paths());
+            DataResult<IModFile> result = FabricModFactory.createModFile(contents, attributes, out.type());
+            loadedMods.add(result.getOrThrow(msg -> new RuntimeException(
+                    "Invalid mod file %s: %s".formatted(contents.getPrimaryPath(), msg))));
+        }
+        if (moduleSafeJars.hasPluginSupplement()) {
+            loadedMods.add(createPluginLibrary(JarContents.ofPath(supplement), attributes));
         }
 
-        List<TransformableJar> output = new ArrayList<>();
-
-        byId.asMap().forEach((_, files) -> {
-            // Select by highest version and lowest nesting level
-            IModFile latest = files.stream()
-                .max(Comparator.comparing(ComparableModFile::version)
-                    .thenComparing(ComparableModFile::nestingLevel, Comparator.reverseOrder()))
-                .map(ComparableModFile::file)
-                .orElseThrow();
-
-            LoaderModMetadata loaderModMetadata = ((StubModFileInfo) latest.getModFileInfo()).metadata();
-            FabricModFileMetadata metadata = MetadataReader.readJarMetadata(latest.getContents(), loaderModMetadata, environment);
-            File file = latest.getFilePath().toFile();
-            String name = getUniqueName(latest);
-            TransformableJar txJar = uncheck(() -> transformer.cacheTransformableJar(file, metadata, name));
-            output.add(txJar);
-        });
-
-        return output;
+        return new LocationResult(loadedMods, environment.getGeneratedJarPath(), candidates.replacedLibraries());
     }
 
-    private static Collection<SimpleModInfo> getPreviouslyDiscoveredMods(List<IModFile> discoveredMods) {
-        return discoveredMods.stream()
-            .flatMap(modFile -> Optional.ofNullable(modFile.getModFileInfo()).stream())
-            .flatMap(modFileInfo -> {
-                IModFile modFile = modFileInfo.getFile();
-                List<IModInfo> modInfos = modFileInfo.getMods();
-                if (!modInfos.isEmpty()) {
-                    return modInfos.stream()
-                        .map(modInfo ->
-                            new SimpleModInfo(modInfo.getModId(), modInfo.getVersion(), false, modFile));
-                }
-
-                JarContents contents = modFileInfo.getFile().getContents();
-                JarModuleInfo info = JarModuleInfo.from(contents);
-
-                String version = Optional.ofNullable(info.version()).orElse("0.0");
-                return Stream.of(new SimpleModInfo(modFileInfo.getFile().getId(), new DefaultArtifactVersion(version), true, modFile));
-            })
-            .toList();
+    static Candidates selectCandidates(List<IModFile> stubs, List<IModFile> nativeFiles,
+            List<IModFile> dependencySources, Collection<String> nativeIds, EnvType side) throws IOException {
+        return NativeLibrarySelection.select(stubs, nativeFiles, dependencySources, nativeIds, side);
     }
 
-    private static boolean shouldLoadMod(IModFile modFile, Collection<String> loadedNeoMods) {
-        LoaderModMetadata metadata = ((StubModFileInfo) modFile.getModFileInfo()).metadata();
-
-        EnvType env = FabricLoader.getInstance().getEnvironmentType();
-        if (!metadata.loadsInEnvironment(env)) {
-            LOGGER.debug("Not loading mod {} ({}) in current environment", metadata.getId(), modFile.getFilePath());
-            return false;
-        }
-
-        // Skip loading mods that already have a native neo equivalent loaded
-        String neoModId = FabricMetadataTransformer.normalizeModId(metadata.getId());
-        return !loadedNeoMods.contains(neoModId);
+    static StubModFileInfo stub(IModFile file) {
+        return (StubModFileInfo) file.getModFileInfo();
     }
 
-    private static IModFile.Type determineModType(FabricModPath path, List<IModFile> discoveredNeoMods) {
-        if (!path.metadata().generated()) {
-            return Type.MOD;
-        }
+    private static IModFile createPluginLibrary(JarContents contents, ModFileDiscoveryAttributes attributes) {
+        return IModFile.create(contents, JarModsDotTomlModFileReader::manifestParser, Type.LIBRARY, attributes);
+    }
 
-        try {
-            JarContents jar = JarContents.ofPath(path.path());
-            JarModuleInfo info = JarModuleInfo.from(jar);
-            String id = info.name();
-
-            boolean existing = discoveredNeoMods.stream()
-                .anyMatch(m -> id.equals(m.getId())
-                    && m.getDiscoveryAttributes().parent() != null
-                    && m.getDiscoveryAttributes().parent().getType() == Type.LIBRARY);
-            if (existing) {
-                return Type.LIBRARY;
-            }
-        } catch (IOException e) {
-            LOGGER.error("Error determining mod type for {}", path.path(), e);
-        }
-
-        return Type.GAMELIBRARY;
+    private static TransformableJar buildCandidate(IModFile file, TransformerEnvironment environment,
+            JarTransformer transformer) throws IOException {
+        LoaderModMetadata loaderModMetadata = stub(file).metadata();
+        FabricModFileMetadata metadata = MetadataReader.readJarMetadata(file.getContents(), loaderModMetadata,
+                environment);
+        // FML collapses punctuation in automatic module names. Keep generated library IDs distinct.
+        String id = loaderModMetadata.getId();
+        String name = metadata.generated()
+                ? "lib" + HexFormat.of().formatHex(id.getBytes(StandardCharsets.UTF_8))
+                : id + "$fabric";
+        File input = file.getFilePath().toFile();
+        return transformer.cacheTransformableJar(input, metadata, name);
     }
 
     @Nullable
-    private static IModFile findCoremodsLibarary(List<IModFile> mods) {
+    private static IModFile findCoremodsLibrary(List<IModFile> mods) {
         return mods.stream()
-            .filter(m -> m.getId().equals("neoforge.coremods"))
-            .findAny()
-            .orElse(null);
+                .filter(m -> m.getId().equals("neoforge.coremods"))
+                .findAny()
+                .orElse(null);
     }
 
-    private static int getNestingLevel(IModFile file) {
+    static int getNestingLevel(IModFile file) {
         int level = 0;
         for (IModFile f = file.getDiscoveryAttributes().parent(); f != null; f = f.getDiscoveryAttributes().parent()) {
             level++;
@@ -314,16 +207,6 @@ public class ConnectorLocator implements IDependencyLocator {
         Field field = pipeline.getClass().getDeclaredField("loadedFiles");
         field.setAccessible(true);
         return (List<IModFile>) field.get(pipeline);
-    }
-
-    private static String getUniqueName(IModFile file) {
-        Deque<String> parents = new ArrayDeque<>();
-        for (IModFile f = file; f != null; f = f.getDiscoveryAttributes().parent()) {
-            String name = f.getFileName();
-            int dot = name.lastIndexOf('.');
-            parents.push(dot < 0 ? name : name.substring(0, dot));
-        }
-        return String.join("$", parents);
     }
 
     private static String determineMcVersion(Collection<IModFile> loadedMods) {
@@ -346,12 +229,9 @@ public class ConnectorLocator implements IDependencyLocator {
         throw new RuntimeException("Unable to determine minecraft version");
     }
 
-    private record SimpleModInfo(String modid, ArtifactVersion version, boolean library, @Nullable IModFile origin) {
+    record Candidates(List<IModFile> selected, Set<IModFile> pluginLibraries, Set<IModFile> replacedLibraries) {
     }
 
-    private record LocationResult(List<IModFile> mods, List<TransformedFabricModPath> output, Path generatedJarPath) {
-    }
-
-    private record ComparableModFile(IModFile file, Version version, int nestingLevel) {
+    private record LocationResult(List<IModFile> mods, Path generatedJarPath, Set<IModFile> replacedLibraries) {
     }
 }

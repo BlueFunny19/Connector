@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "org.sinytra.connectortest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": ["ItemUseMixin", "NativePiglinBarterMixin", "PiglinBarterMixin", "PiglinCurrencyItemMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

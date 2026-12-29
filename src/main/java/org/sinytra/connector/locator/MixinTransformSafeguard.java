@@ -1,14 +1,16 @@
 package org.sinytra.connector.locator;
 
+import java.util.List;
+
 import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
 import net.neoforged.fml.ModLoadingException;
 import net.neoforged.fml.ModLoadingIssue;
+
 import org.sinytra.adapter.api.AuditTrail;
 import org.sinytra.connector.transformer.jar.JarTransformer;
 import org.sinytra.connector.util.ConnectorConfig;
-import org.slf4j.Logger;
-
-import java.util.List;
 
 public final class MixinTransformSafeguard {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -19,13 +21,15 @@ public final class MixinTransformSafeguard {
     }
 
     public static void prepare(List<JarTransformer.TransformedFabricModPath> mods) {
+        failing = null;
+        if (mods.isEmpty()) {
+            return;
+        }
         if (!isEnabled()) {
             LOGGER.warn("Ignoring {} found incompatibilities as mixin safeguard is disabled", mods.size());
             return;
         }
-        if (!mods.isEmpty()) {
-            failing = mods;
-        }
+        failing = mods;
     }
 
     public static void trigger() {
@@ -35,20 +39,24 @@ public final class MixinTransformSafeguard {
 
         StringBuilder builder = new StringBuilder();
 
-        String msg = "Found §e" + failing.size() + " incompatible Fabric " + (failing.size() > 1 ? "mods" : "mod") + "§r. Details are provided below.\n\n" +
-            "With the current configuration, Connector §ccannot guarantee§r a stable environment.\n\n" +
-            "§7This one-time safety check can be disabled in Connector's config file under \"enableMixinSafeguard\".§r";
-        builder.append(msg).append("\n\n");
+        builder.append("Found §e").append(failing.size())
+                .append(failing.size() == 1 ? " incompatible Fabric mod" : " incompatible Fabric mods")
+                .append("§r. Update or remove the following mods before restarting.\n\n")
+                .append("§7To proceed at the risk of a crash, set \"enableMixinSafeguard\" to false ")
+                .append("in config/connector.json.§r\n\n");
 
-        failing.forEach(p -> {
-            builder.append("Mod file §e").append(p.input().getFileName().toString()).append("§r has failing mixins:\n");
-            for (AuditTrail.Candidate failed : p.auditTrail().getFailingMixins()) {
-                String[] parts = failed.classNode().name.split("/");
-                builder.append("- §c").append(parts[parts.length - 1]).append("§7#§3").append(failed.methodNode().name).append("§r\n");
+        for (var mod : failing) {
+            builder.append("Mod file §e").append(mod.input().getFileName()).append("§r has failing mixins:\n");
+            for (AuditTrail.Candidate failed : mod.auditTrail().getFailingMixins()) {
+                String className = failed.classNode().name;
+                builder.append("- §c").append(className.substring(className.lastIndexOf('/') + 1))
+                        .append("§7#§3").append(failed.methodNode().name)
+                        .append("§r\n");
             }
             builder.append("\n");
-        });
+        }
 
-        throw new ModLoadingException(ModLoadingIssue.error(builder.toString()));
+        // Don't parse file names or punctuation as part of FML's translation pattern.
+        throw new ModLoadingException(ModLoadingIssue.error("{0}", builder.toString()));
     }
 }

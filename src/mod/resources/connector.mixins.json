@@ -7,9 +7,10 @@
     "block.IBlockExtensionMixin",
     "item.IItemExtensionMixin",
     "item.ItemStackMixin",
+    "item.PiglinBarterInvoker",
     "network.BundlerInfoMixin",
     "network.StreamCodecMixin",
-    "registries.DataPackRegistriesHooksAccessor",
+    "registries.DatapackRegistryGroupAccessor",
     "registries.EntityDataSerializersMixin",
     "registries.MappedRegistryAccessor",
     "registries.NetworkRegistryMixin",
@@ -19,6 +20,7 @@
     "resources.FallbackResourceManagerPackEntryAccessor",
     "ChunkGeneratorMixin",
     "CommonHooksMixin",
+    "ModifiableBiomeInfoMixin",
     "PlayerListMixin",
     "TranslatableContentsMixin"
   ],
@@ -27,8 +29,10 @@
     "client.FullFaceCalculatorAccessor",
     "client.GuiRendererFieldMixin",
     "client.GuiRendererMixin",
+    "client.KeyMappingLookupAccessor",
     "client.KeyMappingMixin",
-    "client.ModelBlockRendererMixin"
+    "client.ModelBlockRendererMixin",
+    "client.ParticleResourcesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

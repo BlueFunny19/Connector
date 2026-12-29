@@ -1,80 +1,91 @@
 package org.sinytra.connector.transformer.runner.discovery;
 
-import com.google.common.base.Suppliers;
-import com.google.common.collect.Multimap;
-import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
-import net.fabricmc.loader.impl.metadata.NestedJarEntry;
-import net.neoforged.fml.jarcontents.JarContents;
-import net.neoforged.fml.jarcontents.JarResource;
-import org.sinytra.connector.transformer.jar.JarTransformer;
-import org.sinytra.connector.transformer.jar.MetadataReader;
-import org.sinytra.connector.transformer.transform.TransformerUtil;
-
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collection;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.function.Supplier;
-import java.util.stream.Stream;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 
-import static org.sinytra.connector.transformer.transform.TransformerUtil.uncheck;
+import org.jetbrains.annotations.Nullable;
 
-public class JarInspector {
-    private final JarTransformer transformer;
+import net.neoforged.fml.jarcontents.JarContents;
+
+import org.sinytra.connector.transformer.TransformerEnvironment;
+import org.sinytra.connector.transformer.jar.FabricModFileMetadata;
+import org.sinytra.connector.transformer.jar.MetadataReader;
+
+public final class JarInspector {
+    private final TransformerEnvironment environment;
     private final Path tempDir;
 
-    public JarInspector(JarTransformer transformer, Path tempDir) {
-        this.transformer = transformer;
+    public JarInspector(TransformerEnvironment environment, Path tempDir) {
+        this.environment = environment;
         this.tempDir = tempDir;
     }
 
-    public Stream<JarTransformer.TransformableJar> discoverNestedJarsRecursive(
-        JarTransformer.TransformableJar parent,
-        Collection<NestedJarEntry> jars,
-        Multimap<JarTransformer.TransformableJar, JarTransformer.TransformableJar> parentToChildren,
-        Collection<Path> nativeJars
-    ) {
-        try {
-            JarContents jar = JarContents.ofPath(parent.input().toPath());
-            return jars.stream()
-                .filter(entry -> jar.containsFile(entry.getFile()))
-                .flatMap(entry -> {
-                    String parentName = jar.getPrimaryPath().getFileName().toString();
-                    String fileName = List.of(entry.getFile().split("/")).getLast();
-                    JarResource resource = jar.get(entry.getFile());
+    public List<FabricJar> discover(List<Path> sources, List<Path> libraries) throws IOException {
+        var pending = new ArrayDeque<Source>(sources.size());
+        for (Path source : sources) {
+            pending.addLast(new Source(source.toRealPath(), null));
+        }
 
-                    Path extracted = extractNestedJar(parentName, fileName, resource);
-                    if (isNeoForgeMod(extracted)) {
-                        nativeJars.add(extracted);
-                        return Stream.empty();
+        var seen = new HashSet<Path>();
+        var outputNames = new HashSet<String>();
+        var discovered = new ArrayList<FabricJar>();
+        while (!pending.isEmpty()) {
+            Source source = pending.removeFirst();
+            Path path = source.path();
+            if (!seen.add(path)) {
+                continue;
+            }
+
+            try (JarContents jar = JarContents.ofPath(path)) {
+                if (!jar.containsFile(MetadataReader.FMJ) || MetadataReader.isNeoForgeMod(jar)) {
+                    libraries.add(path);
+                    continue;
+                }
+
+                var metadata = Objects.requireNonNull(MetadataReader.readModMetadata(jar));
+                String name = source.outputName();
+                discovered.add(new FabricJar(path, uniqueName(name, outputNames),
+                        MetadataReader.readJarMetadata(jar, metadata, this.environment)));
+                // Only source jars and their declared Fabric children are transformation candidates.
+                for (var child : metadata.getJars()) {
+                    Path nested = ProbeModDiscoverer.extractJar(jar, child.getFile(), this.tempDir);
+                    if (nested != null) {
+                        pending.addLast(new Source(nested, name));
                     }
+                }
+            }
+        }
+        return discovered;
+    }
 
-                    JarTransformer.TransformableJar txJar = uncheck(() -> this.transformer.cacheTransformableJar(extracted.toFile()));
-                    parentToChildren.put(parent, txJar);
-                    LoaderModMetadata metadata = txJar.modPath().metadata().modMetadata();
-                    return Stream.concat(Stream.of(txJar), discoverNestedJarsRecursive(txJar, metadata.getJars(), parentToChildren, nativeJars));
-                });
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+    private static String uniqueName(String preferred, Set<String> used) {
+        String name = preferred;
+        for (int i = 2; !used.add(name.toLowerCase(Locale.ROOT)); i++) {
+            name = preferred + "-" + i;
+        }
+        return name;
+    }
+
+    private static String fileStem(Path path) {
+        String filename = path.getFileName().toString();
+        int extension = filename.lastIndexOf('.');
+        return extension > 0 ? filename.substring(0, extension) : filename;
+    }
+
+    private record Source(Path path, @Nullable String parentName) {
+        String outputName() {
+            String stem = fileStem(this.path);
+            return this.parentName == null ? stem : this.parentName + "$" + stem;
         }
     }
 
-    private Path extractNestedJar(String parentName, String resName, JarResource resource) {
-        String parentNameWithoutExt = parentName.split("\\.(?!.*\\.)")[0];
-        // Extract JiJ
-        Path extracted = this.tempDir.resolve(parentNameWithoutExt + "$" + resName);
-        Supplier<byte[]> data = Suppliers.memoize(() -> uncheck(resource::readAllBytes));
-        TransformerUtil.cache(data, extracted, () -> Files.write(extracted, data.get()), "1.0");
-        return extracted;
-    }
-
-    public static boolean isNeoForgeMod(Path path) {
-        try (JarContents jar = JarContents.ofPath(path)) {
-            return MetadataReader.isNeoForgeMod(jar);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+    public record FabricJar(Path path, String outputName, FabricModFileMetadata metadata) {
     }
 }

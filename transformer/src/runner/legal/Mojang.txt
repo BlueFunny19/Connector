@@ -1,0 +1,46 @@
+com.mojang:datafixerupper:10.0.21
+Upstream: https://github.com/Mojang/DataFixerUpper
+Upstream license: https://github.com/Mojang/DataFixerUpper/blob/master/LICENSE
+Release sources: https://libraries.minecraft.net/com/mojang/datafixerupper/10.0.21/datafixerupper-10.0.21-sources.jar
+
+MIT License
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the Software), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+com.mojang:logging:1.7.12
+Release POM: https://libraries.minecraft.net/com/mojang/logging/1.7.12/logging-1.7.12.pom
+Release sources: https://libraries.minecraft.net/com/mojang/logging/1.7.12/logging-1.7.12-sources.jar
+
+com/mojang/logging/plugins/LegacyXMLLayout.java is a modified copy of
+XMLLayout.java from Apache Log4j Core 2.0-beta9. Its source header identifies
+the Apache License, Version 2.0 (META-INF/licenses/Apache-2.0.txt).
+Original sources and META-INF/NOTICE:
+https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-core/2.0-beta9/log4j-core-2.0-beta9-sources.jar
+
+Apache Log4j Core
+Copyright 1999-2012 Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+The release POM and source and binary archives do not state a license for the
+library as a whole. The Apache notice above only covers the identified layout;
+it does not establish redistribution permission for the rest of the module.

@@ -1,0 +1,117 @@
+Third-party notices for Forge and NeoForged components in Probe
+
+FancyModLoader
+==============
+net.neoforged.fancymodloader:loader:12.0.17
+Release source archive:
+https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/12.0.17/loader-12.0.17-sources.jar
+Release source tree (commit recorded in the binary manifest):
+https://github.com/NeoForged/FancyModLoader/tree/3e5644349890a764e200e26508fe1f0c890ae036
+Upstream license and authorship notice:
+https://github.com/NeoForged/FancyModLoader/blob/3e5644349890a764e200e26508fe1f0c890ae036/LICENSE.txt
+
+Copyright (c) Forge Development LLC and contributors
+Copyright (c) NeoForged and contributors
+
+The file headers identify these portions as LGPL-2.1-only; see LGPL-2.1.txt
+in this directory. The inherited Minecraft Forge notice in
+net/neoforged/neoforgespi/language/IModLanguageLoader.java reads
+"Copyright (c) 2016-2018." and specifies LGPL version 2.1.
+
+ModLauncher-derived portions are LGPL-3.0-only:
+Copyright (C) 2017-2019 cpw
+
+The release file headers identify these sources:
+  net/neoforged/fml/classloading/transformation/ClassProcessorAuditLog.java
+  net/neoforged/fml/classloading/transformation/ClassProcessorAuditSource.java
+  net/neoforged/fml/classloading/transformation/ClassTransformer.java
+  net/neoforged/fml/classloading/transformation/TransformerClassWriter.java
+  net/neoforged/fml/classloading/transformation/TransformingClassLoader.java
+  net/neoforged/fml/logging/ExtraDataTextRenderer.java
+  net/neoforged/fml/logging/MLClassLoaderContextSelector.java
+  net/neoforged/fml/logging/TransformingThrowablePatternConverter.java
+  net/neoforged/neoforgespi/transformation/SimpleTransformationContext.java
+See LGPL-3.0.txt in this directory for LGPLv3 and its incorporated GPLv3.
+
+The SecureJarHandler-derived ModuleClassLoader.java is separately licensed
+under MIT; see Forge-Exceptions.txt in this directory.
+
+JarJar
+======
+net.neoforged:JarJarMetadata:0.5.0
+net.neoforged:JarJarSelector:0.5.0
+Release source archives:
+https://maven.neoforged.net/releases/net/neoforged/JarJarMetadata/0.5.0/JarJarMetadata-0.5.0-sources.jar
+https://maven.neoforged.net/releases/net/neoforged/JarJarSelector/0.5.0/JarJarSelector-0.5.0-sources.jar
+Upstream license:
+https://github.com/NeoForged/JarJar/blob/292269f02b869330de835bf02d9d9e56609974ae/LICENSE
+
+Developer identified in both release POMs: NeoForged (contact@neoforged.net).
+The release sources and project license give no separate copyright line
+for these modules. The release POMs specify LGPL 2.1; see LGPL-2.1.txt in
+this directory.
+
+Access Transformers
+===================
+net.neoforged:accesstransformers:11.0.2
+net.neoforged.accesstransformers:at-parser:11.0.2
+Release source archives:
+https://maven.neoforged.net/releases/net/neoforged/accesstransformers/11.0.2/accesstransformers-11.0.2-sources.jar
+https://maven.neoforged.net/releases/net/neoforged/accesstransformers/at-parser/11.0.2/at-parser-11.0.2-sources.jar
+Upstream license:
+https://github.com/NeoForged/AccessTransformers/blob/90f1408667758034e10a1963564ae67c0ae1a548/license.txt
+
+The MIT License (MIT)
+
+Copyright (c) 2017 Kyle Wood (DemonWav)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Bus
+===
+net.neoforged:bus:8.0.5
+Release source archive:
+https://maven.neoforged.net/releases/net/neoforged/bus/8.0.5/bus-8.0.5-sources.jar
+Upstream license:
+https://github.com/NeoForged/Bus/blob/b0584b4cd2528c38b1b3497684a9785589fab27c/LICENSE
+
+Copyright (c) NeoForged and contributors
+
+Some source files also carry the inherited Minecraft Forge notice
+"Copyright (c) 2016." The POM and source headers specify LGPL-2.1-only;
+see LGPL-2.1.txt in this directory.
+
+MergeTool
+=========
+net.neoforged:mergetool:2.0.0
+Release source archive:
+https://maven.neoforged.net/releases/net/neoforged/mergetool/2.0.0/mergetool-2.0.0-sources.jar
+Upstream license:
+https://github.com/NeoForged/MergeTool/blob/142ed4db062ed2cf5bd204e2bd93ada94eee644f/LICENSE
+
+Developer identified in the release POM: Lex Manos (LexManos).
+MergeTool source notice: "Copyright (c) 2016-2018."
+Minecraft Forge dist-marker source notice: "Copyright (c) 2016."
+Forge Mod Loader legacy relauncher classes:
+Copyright (c) 2012-2013 cpw.
+All rights reserved.
+Contributors: cpw - implementation
+
+The release POM and file headers specify LGPL version 2.1; see LGPL-2.1.txt
+in this directory.
