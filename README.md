@@ -1,171 +1,74 @@
-<p align="center">
-  <a href="https://connector.sinytra.org">
-    <img height="163px" alt="banner" src="https://raw.githubusercontent.com/Sinytra/.github/main/art/connector_banner.svg">
-  </a>
-</p>
+# Sinytra Connector
 
-<p align="center">
-  <a href="https://github.com/Sinytra/Connector/actions/workflows/build.yml"><img src="https://github.com/Sinytra/Connector/actions/workflows/build.yml/badge.svg"></a>
-  <a href="https://github.com/Sinytra/Connector/releases/latest"><img src="https://img.shields.io/github/v/release/Sinytra/Connector?style=flat&label=Release&include_prereleases&sort=semver"></a>
-  <a href="https://legacy.curseforge.com/minecraft/mc-mods/sinytra-connector"><img src="https://cf.way2muchnoise.eu/short_sinytra-connector.svg"></a>
-  <a href="https://modrinth.com/mod/connector"><img src="https://img.shields.io/modrinth/dt/u58R1TMW?color=00AF5C&label=modrinth&style=flat&logo=modrinth"></a>
-  <a href="https://nightly.link/Sinytra/Connector/workflows/build/dev/Nightly%20mod%20jar.zip"><img src="https://img.shields.io/badge/Nightly-Download-9a32f0?logo=github"></a>
-</p>
+English | [中文](README.zh.md)
 
-<p align="center">
-  <a href="https://discord.sinytra.org">
-    <img alt="discord-plural" height="56" src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/cozy/social/discord-plural_vector.svg">
-  </a>
+> [!WARNING]
+> OpenAI Codex wrote almost all code added or changed in this fork. The maintainer provides ideas, designs requirements and manages the AI-assisted engineering process, but cannot review all of the code. If you are uncomfortable with this, do not use this fork.
 
-  <a href="https://bsky.app/profile/su5ed.dev">
-    <img height="56" src='https://cdn.modrinth.com/data/cached_images/4f9f69d8bda87db19795c17a3080d8fb4ac4aa9a.png' alt='Follow us on Bluesky' />
-  </a>
+This unofficial branch runs compatible Fabric mods on **NeoForge for Minecraft 26.3 only**. Back up your world before trying a new mod combination.
 
-  <a href="https://www.patreon.com/cw/Su5eD">
-    <img alt="patreon-plural" height="56" src="https://raw.githubusercontent.com/Sinytra/.github/refs/heads/main/badges/misc/patreon_cozy.svg">
-  </a>
-</p>
+## Installation
 
-## 📖 About
+1. Use Java 25 and [NeoForge](https://neoforged.net/) **26.3.0.119 or later in the 26.3 series** for Minecraft 26.3.
+2. From one successful [26.3 build](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3), download **Nightly mod jar**, **Launchpad** and **Forgified Fabric API**. Extract these three files into `mods`:
+   - `connector-3.2.0-beta.1+26.3…-full.jar`
+   - `launchpad-1.11.0+26.3-full.jar`
+   - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.1.jar`
+3. Add your Fabric mods for 26.3 and their dependencies. Keep client-only mods off dedicated servers. If a mod has a native NeoForge build, prefer it and remove its Fabric counterpart.
 
-**Sinytra Connector** is a translation/compatibility layer that allows running [Fabric](https://fabricmc.net) mods
-on [NeoForge](https://neoforged.net). Its goal is to bring the two platforms closer together, saving developers time and
-effort maintaining their mods for multiple platforms at once, as well as allowing players to play all their favourite
-mods in one modpack.
+These builds already supply the loader and API. Do not add Fabric Loader, Fabric API or individual FFAPI modules. **Probe** and **Maven Local** are developer tools, not mods. Allow network access on the first launch so Connector can obtain the matching vanilla game code.
 
-**📘 Find compatible mods & official docs at [connector.sinytra.org](https://connector.sinytra.org).**
+If the compatibility check stops startup, update or remove the named mods. To report a problem with this fork, include the exact builds, the smallest reproducing mod set and a redacted `logs/latest.log`. For failed transformations, also include `.cache/connector/patch_audit.txt` if present.
 
-### 🔗 Related Projects
+## Building from source
 
-- Visit our [website](https://connector.sinytra.org) to find information on mod compatibility and common issues
-- Developing cross-platform mods? Check out [Launchpad](https://github.com/Sinytra/Launchpad)
-  and [Forgified Fabric API](https://github.com/Sinytra/ForgifiedFabricAPI)
-- Install [Connector Extras](https://github.com/Sinytra/ConnectorExtras) for improved compatibility with third-party
-  libraries and APIs
+Use full Git clones, Bash, JDK 25 and the Gradle wrappers. On Windows, run the shell examples in Git Bash, not PowerShell or Command Prompt. ART runs Gradle on JDK 21 and also needs a JDK 8 compiler. Set `JDK21` and `JDK8` to those JDK homes and `JAVA_HOME` to JDK 25. Start in an empty directory so the Maven staging repository is isolated from other builds:
 
-### 💬 Join the Community
-
-We have an official [Discord community](https://discord.sinytra.org) for Connector. By joining, you can:
-
-- Get help and technical support from our team and community members
-- Keep in touch with the latest development updates and community events
-- Engage in the project's development and collaborate with our team
-
-## 📋 Usage Guide
-
-To install Connector and its dependencies, follow the standard installation steps:
-
-1. Install [**NeoForge**](https://neoforged.net). We recommend using the latest stable version.
-
-2. Install Connector and dependencies
-    - [**Forgified Fabric API**](https://github.com/Sinytra/ForgifiedFabricAPI/releases/latest)
-    - [**Launchpad**](https://github.com/Sinytra/Launchpad/releases/latest)
-    - [**Connector**](https://github.com/Sinytra/Connector/releases/latest)
-
-3. You're good to go! With all dependencies installed, grab your favourite Fabric mods and **just drop them in the mods
-   folder** like you would with any NeoForge mods. Connector will handle loading them for you with no additional steps
-   required.
-
-## 🔍 Get help
-
-If you're having trouble running a mod on Connector, join our community on [Discord](https://discord.sinytra.org), ask
-us on [GitHub Discussions](https://github.com/Sinytra/Connector/discussions) or open an issue in this repository.
-
-Here's a few tips to follow when reporting issues:
-
-1. Make sure you are using latest available version. Look for existing issues that might've already been answered /
-   fixed. Think about whether the issue is caused by Connector itself and not another mod you've installed. To test
-   this, try reproducing the same issue on Fabric.
-
-2. Navigate to [the issues tab](https://github.com/Sinytra/Connector/issues) and open
-   a [new issue](https://github.com/Sinytra/Connector/issues/new/choose). Select one of the available templates
-   depending on the topic. Fill in the required fields. In order to increase our chances of identifying and reproducing
-   the issue, please make sure to include as many details as possible.
-
-3. Once you're done describing the problem, submit the issue. We'll get to you as soon as we can.
-
-Please note that providing as many details as possible is crucial to help us find and resolve the issue faster, while
-also getting you a fixed version ASAP.
-
-### Supported versions
-
-We do our best to actively support in-demand versions and backport compatible changes where possible. While unsupported
-versions will not receive further updates from us maintainers, pull requests for them are still welcome.
-
-| Minecraft version | Channel      | Status                        |
-|-------------------|--------------|-------------------------------|
-| 26.2.x            | 🟢 Supported | All new features and bugfixes |
-| 26.1.x            | 🟢 Supported | All new features and bugfixes |
-| 1.21.1            | 🟡️ LTS       | Some bugfixes                 |
-| 1.20.1            | 🔴 EOL       | Unsupported                   |
-
-Channels:
-
-- 🟢 **Supported**: latest fixes and compatibility improvements
-- 🟡️ **LTS**: critical bugfixes only. The latest compatibility fixes might not be available.
-- 🔴 **EOL**: unsupported
-
-### Issue policy
-
-Due to our limited work capacity, we'll prioritize issues based on their priority and complexity.
-
-Issues that are deemed too complex to solve or are out of scope for Connector's patching system may be marked as Not
-Planned. In these cases, please consider using an alternative, such as a NeoForge port of the mod you're trying to play.
-
-Contributions are always welcome and if you'd like to work on an issue yourself, feel free to let us know!
-
-## 🤝 Contributing
-
-Before you decide to make major changes, you might want to discuss them with us beforehand, so that you're not wasting
-your time. To submit your changes to the project, you can contribute
-via [Pull-Request](https://help.github.com/articles/creating-a-pull-request).
-
-Here's a few tips to help get your PR approved:
-
-- A PR should be focused on content, rather than syntax changes.
-- Use the file you are editing as a style guide.
-- Make sure your feature isn't already in the works, or hasn't been rejected previously.
-
-## 🛠️ Developer guide
-
-If you're a mod developer and you'd like to run Connector in your dev environment, it is possible in just a few steps.
-
-#### ModDevGradle Usage
-
-```groovy
-repositories {
-    maven {
-        name = "Sinytra"
-        url = "https://maven.sinytra.org/"
-    }
-}
-dependencies {
-    // Add dependencies
-    implementation "org.sinytra.launchpad:launchpad:<version>"
-    implementation "org.sinytra.forgified-fabric-api:forgified-fabric-api:<version>"
-    // Add connector
-    implementation "org.sinytra:connector:<version>"
-
-    // Install desired Fabric mods
-    implementation "some.fabric:mod:<version>"
-}
+```bash
+for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
+  git clone -b neoforge/26.3 "https://github.com/BlueFunny19/${project%:*}.git" "${project#*:}"
+done
+repo="$PWD/staging"
+if [[ $OSTYPE == msys* ]]; then repo="$(pwd -W)/staging"; fi
+(cd auto-renaming-tool && JAVA_HOME="$JDK21" JDK8="$JDK8" ./gradlew build publishToMavenLocal -Porg.gradle.java.installations.fromEnv=JDK8 -Dmaven.repo.local="$repo")
+(cd adapter && ./gradlew build :core:publishToMavenLocal -Dmaven.repo.local="$repo")
+(cd forgified-fabric-api && ./gradlew build publishToMavenLocal :runGametestServer -Dmaven.repo.local="$repo" && ./gradlew -p src/test/consumer check -Dmaven.repo.local="$repo")
+(cd launchpad && ./gradlew build publishToMavenLocal -Dmaven.repo.local="$repo")
+cd connector
+./gradlew build runGameTestServer publishToMavenLocal :transformer:shadowJar -Dmaven.repo.local="$repo"
 ```
 
-### Transformer Plugins
+Use the `-full.jar` files from `connector/build/libs` and `launchpad/build/libs`, plus the non-sources FFAPI jar from `forgified-fabric-api/build/libs`. Launchpad keeps the `1.11.0+26.3` base version; this fork is not published to a public Maven repository. Use the matching local build from the staging repository above, not same-version artifacts from another build. Development builds include `+dev-g<revision>` in Connector's version. Add `-PconnectorRelease=true` to the last command to omit that suffix.
 
-Developers can create addons that register their own jar transformers and Mixin method patches in addition to those
-provided by Connector.
+## Transformer plugins
 
-See the [Plugins](https://moddedmc.wiki/en/project/connector/latest/docs/plugins) documentation page for a guide. Code
-documentation is available in the `org.sinytra.connector.transformer.api` package.
+Implement [TransformerPlugin](transformer/src/main/java/org/sinytra/connector/transformer/api/TransformerPlugin.java) with a unique `name()`. Register its class in `META-INF/services/org.sinytra.connector.transformer.api.TransformerPlugin`. FML must discover the jar as an early service. The [example plugin](src/test/plugin) also implements and registers `net.neoforged.neoforgespi.locating.IModFileCandidateLocator`. Keep the game mod separate and do not bundle Connector or its dependencies.
 
-## ⚙️ Configuration
+Compile the example from `connector` against the exact version just staged:
 
-All information regarding Connector's configuration options can be found on
-[our website](https://moddedmc.wiki/project/connector).
+```bash
+versions=("$repo"/org/sinytra/connector/transformer/*/)
+./gradlew -p src/test/plugin build -PconnectorVersion="$(basename "${versions[0]}")" -Dmaven.repo.local="$repo"
+```
 
-## ⚖️ License
+## Offline Probe
 
-Sinytra Connector is, and will always remain, licensed under
-the [MIT License](https://github.com/Sinytra/Connector/blob/master/LICENSE). All files in this repository should be
-treated as such unless otherwise explicitly stated.
+Build Probe locally with `./gradlew :transformer:shadowJar -Dmaven.repo.local="$repo"` using the staging repository above. The standalone JAR stays in `transformer/build/libs`; it is not distributed in the CI downloads or Maven Local.
+
+Probe analyzes client-side bytecode, with the first `--source` JAR as the primary Fabric mod. The analysis can use conventional nested archives (`META-INF/jars` and `META-INF/jarjar`). If a native mod ID or `fabric:provides` alias matches the primary, Probe reports an unsuccessful result rather than transforming it. Probe does not run full FML mod resolution, install mods, or guarantee that dependencies are satisfied.
+
+From `connector`, set `PROBE_JAR` to the exact path of the standalone `-all.jar`, `FABRIC_MOD` to the primary mod JAR, and `NEOFORGE_UNIVERSAL` to the matching NeoForge universal JAR. Use an unpatched vanilla JAR for `--clean` and a fresh, empty work directory separate from the inputs.
+
+```bash
+java -jar "$PROBE_JAR" --game-version 26.3 \
+  --work-dir build/probe --source "$FABRIC_MOD" --clean build/connector/minecraft-clean.jar \
+  --classpath build/moddev/artifacts/minecraft-patched-26.3.0.119.jar "$NEOFORGE_UNIVERSAL"
+```
+
+A corrupt `--clean` JAR is a setup error: Probe exits nonzero and writes `"success": false` to `build/probe/output.json` if the work directory is writable. Exit code `0` means analysis completed; `"success": false` then means it did not pass. Even `"success": true` still needs an in-game test.
+
+## Credits and license
+
+Based on [Sinytra/Connector](https://github.com/Sinytra/Connector) by Su5eD and contributors. This branch uses the [26.3 community work by Pandaismyname1 and zoom-packers](https://github.com/Sinytra/Connector/discussions/2329), including the ports of [Launchpad](https://github.com/BlueFunny19/Launchpad/tree/neoforge/26.3) and [Forgified Fabric API](https://github.com/BlueFunny19/ForgifiedFabricAPI/tree/neoforge/26.3). Maintained by [BlueFunny](https://github.com/BlueFunny19) and [OpenAI Codex](https://openai.com/codex/).
+
+Connector is [MIT licensed](LICENSE). See `META-INF/licenses` in the JAR for bundled licenses, including AutoRenamingTool (LGPL-2.1-only) and Adapter (MIT).
