@@ -1,7 +1,7 @@
-org.sinytra:forgified-fabric-loader:2.5.90+0.19.5+26.1.2
+org.sinytra:forgified-fabric-loader:2.5.91-bf.1+0.20.1+26.3
 Upstream: https://github.com/Sinytra/ForgifiedFabricLoader
-Release sources: https://maven.su5ed.dev/releases/org/sinytra/forgified-fabric-loader/2.5.90+0.19.5+26.1.2/forgified-fabric-loader-2.5.90+0.19.5+26.1.2-sources.jar
-Based on Fabric Loader 0.19.5: https://github.com/FabricMC/fabric-loader/tree/0.19.5
+Modified for NeoForge 26.3: https://github.com/BlueFunny19/ForgifiedFabricLoader/tree/neoforge/26.3
+Based on Fabric Loader 0.20.1: https://github.com/FabricMC/fabric-loader/tree/0.20.1
 
 Copyright 2016 FabricMC
 Licensed under the Apache License, Version 2.0.

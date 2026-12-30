@@ -11,12 +11,12 @@
 
 1. 安装 Java 25 和 Minecraft 26.3 对应的 [NeoForge](https://neoforged.net/)，**最低为 26.3.0.119，仅限 26.3 系列**。
 2. 从同一次成功的 [26.3 构建](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3)下载 **Nightly mod jar**、**Launchpad** 和 **Forgified Fabric API**，解压后将以下三个文件放进 `mods`：
-   - `connector-3.2.0-beta.1+26.3…-full.jar`
-   - `launchpad-1.11.0+26.3-full.jar`
-   - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.1.jar`
+   - `connector-3.2.0-beta.2+26.3…-full.jar`
+   - `launchpad-1.11.1+26.3-full.jar`
+   - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.2.jar`
 3. 加入适用于 26.3 的 Fabric 模组和它们的依赖。客户端专用模组不要放进独服。同一模组有 NeoForge 原生版时，优先用原生版，移除对应的 Fabric 版。
 
-这套构建已经包含加载器和 API，无需另装 Fabric Loader、Fabric API 或单独的 FFAPI 模块。**Probe** 和 **Maven Local** 是开发工具，不放进 `mods`。首次启动时请允许联网，以便 Connector 获取对应的原版游戏代码。
+升级时请同时替换这三个文件。这套构建已提供 Fabric Loader 0.20.1 支持与 API，无需另装 Fabric Loader、Fabric API 或单独的 FFAPI 模块。**Probe** 和 **Maven Local** 是开发工具，不放进 `mods`。首次启动时请允许联网，以便 Connector 获取对应的原版游戏代码。
 
 如果兼容性检查阻止启动，先更新或移除提示中列出的模组。反馈本分支的问题时，请附上各组件的确切版本、能复现问题的最小模组组合和脱敏后的 `logs/latest.log`。转换失败时，如有 `.cache/connector/patch_audit.txt`，请一并附上。
 
@@ -25,20 +25,21 @@
 使用完整的 Git 克隆、Bash、JDK 25 和各仓自带的 Gradle Wrapper。在 Windows 上，请用 Git Bash 运行本文命令，不要用 PowerShell 或命令提示符。ART 还需要 JDK 21 运行 Gradle、JDK 8 编译。把 `JDK21` 和 `JDK8` 分别设为对应的 JDK 目录，`JAVA_HOME` 指向 JDK 25。请在空目录中执行，让 Maven 暂存仓库与其他构建隔离：
 
 ```bash
-for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
+for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricLoader:forgified-fabric-loader ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
   git clone -b neoforge/26.3 "https://github.com/BlueFunny19/${project%:*}.git" "${project#*:}"
 done
 repo="$PWD/staging"
 if [[ $OSTYPE == msys* ]]; then repo="$(pwd -W)/staging"; fi
 (cd auto-renaming-tool && JAVA_HOME="$JDK21" JDK8="$JDK8" ./gradlew build publishToMavenLocal -Porg.gradle.java.installations.fromEnv=JDK8 -Dmaven.repo.local="$repo")
 (cd adapter && ./gradlew build :core:publishToMavenLocal -Dmaven.repo.local="$repo")
+(cd forgified-fabric-loader && ./gradlew build publishToMavenLocal -Dmaven.repo.local="$repo")
 (cd forgified-fabric-api && ./gradlew build publishToMavenLocal :runGametestServer -Dmaven.repo.local="$repo" && ./gradlew -p src/test/consumer check -Dmaven.repo.local="$repo")
 (cd launchpad && ./gradlew build publishToMavenLocal -Dmaven.repo.local="$repo")
 cd connector
 ./gradlew build runGameTestServer publishToMavenLocal :transformer:shadowJar -Dmaven.repo.local="$repo"
 ```
 
-安装时取 `connector/build/libs` 和 `launchpad/build/libs` 下的 `-full.jar`，再加上 `forgified-fabric-api/build/libs` 中不带 `-sources` 的 FFAPI 包。本分支的 Launchpad 保留 `1.11.0+26.3` 基础版本号，未发布到公共 Maven 仓库。请使用上述暂存仓库中的配套本地构建，不要混用其他构建的同版本产物。Connector 开发构建的版本号带 `+dev-g<提交号>`。在最后一条命令中加 `-PconnectorRelease=true` 可去掉这个后缀。
+安装时取 `connector/build/libs` 和 `launchpad/build/libs` 下的 `-full.jar`，再加上 `forgified-fabric-api/build/libs` 中不带 `-sources` 的 FFAPI 包。Connector 开发构建的版本号带 `+dev-g<提交号>`。在最后一条命令中加 `-PconnectorRelease=true` 可去掉这个后缀。
 
 ## 转换器插件
 

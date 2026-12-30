@@ -40,11 +40,19 @@ jobs:
           path: auto-renaming-tool
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out Forgified Fabric Loader
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: BlueFunny19/ForgifiedFabricLoader
+          ref: 4bebefac25d98d2c225c503302b2c8009bcae504
+          path: forgified-fabric-loader
+          fetch-depth: 0
+          persist-credentials: false
       - name: Check out Forgified Fabric API
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/ForgifiedFabricAPI
-          ref: f7684d516565522739fccf44cde4138d5154e5bb
+          ref: dc0ac6270edcdeccdfda7ffc99a1416016592142
           path: forgified-fabric-api
           fetch-depth: 0
           persist-credentials: false
@@ -52,13 +60,13 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/Launchpad
-          ref: 386571ab31eb3f1acbb3b1d464ba1c77d641cf41
+          ref: 30d696db1233a1705a550ce086ec14fa10ed793c
           path: launchpad
           fetch-depth: 0
           persist-credentials: false
       - name: Record source revisions
         run: |
-          for project in connector adapter auto-renaming-tool forgified-fabric-api launchpad; do
+          for project in connector adapter auto-renaming-tool forgified-fabric-loader forgified-fabric-api launchpad; do
             revision=$(git -C "$project" rev-parse HEAD)
             echo "$project $revision" | tee -a revisions.txt
           done
@@ -77,6 +85,9 @@ jobs:
       - name: Test and stage Adapter
         working-directory: adapter
         run: ./gradlew build :core:publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
+      - name: Test and stage Forgified Fabric Loader
+        working-directory: forgified-fabric-loader
+        run: ./gradlew build publishToMavenLocal --stacktrace -Dmaven.repo.local="$RUNNER_TEMP/maven"
       - name: Test and stage Forgified Fabric API
         working-directory: forgified-fabric-api
         run: |
@@ -129,6 +140,7 @@ jobs:
             adapter/core/build/test-results/test/*.xml
             adapter/test/build/test-results/test/*.xml
             auto-renaming-tool/build/test-results/test/*.xml
+            forgified-fabric-loader/build/test-results/test/*.xml
             forgified-fabric-api/run/ffapi-tests.xml
             forgified-fabric-api/run/logs/latest.log
             launchpad/build/test-results/test/*.xml

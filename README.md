@@ -11,12 +11,12 @@ This unofficial branch runs compatible Fabric mods on **NeoForge for Minecraft 2
 
 1. Use Java 25 and [NeoForge](https://neoforged.net/) **26.3.0.119 or later in the 26.3 series** for Minecraft 26.3.
 2. From one successful [26.3 build](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3), download **Nightly mod jar**, **Launchpad** and **Forgified Fabric API**. Extract these three files into `mods`:
-   - `connector-3.2.0-beta.1+26.3…-full.jar`
-   - `launchpad-1.11.0+26.3-full.jar`
-   - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.1.jar`
+   - `connector-3.2.0-beta.2+26.3…-full.jar`
+   - `launchpad-1.11.1+26.3-full.jar`
+   - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.2.jar`
 3. Add your Fabric mods for 26.3 and their dependencies. Keep client-only mods off dedicated servers. If a mod has a native NeoForge build, prefer it and remove its Fabric counterpart.
 
-These builds already supply the loader and API. Do not add Fabric Loader, Fabric API or individual FFAPI modules. **Probe** and **Maven Local** are developer tools, not mods. Allow network access on the first launch so Connector can obtain the matching vanilla game code.
+Replace all three jars together. They include Fabric Loader 0.20.1 support and the API. Do not add Fabric Loader, Fabric API or individual FFAPI modules. **Probe** and **Maven Local** are developer tools, not mods. Allow network access on the first launch so Connector can obtain the matching vanilla game code.
 
 If the compatibility check stops startup, update or remove the named mods. To report a problem with this fork, include the exact builds, the smallest reproducing mod set and a redacted `logs/latest.log`. For failed transformations, also include `.cache/connector/patch_audit.txt` if present.
 
@@ -25,20 +25,21 @@ If the compatibility check stops startup, update or remove the named mods. To re
 Use full Git clones, Bash, JDK 25 and the Gradle wrappers. On Windows, run the shell examples in Git Bash, not PowerShell or Command Prompt. ART runs Gradle on JDK 21 and also needs a JDK 8 compiler. Set `JDK21` and `JDK8` to those JDK homes and `JAVA_HOME` to JDK 25. Start in an empty directory so the Maven staging repository is isolated from other builds:
 
 ```bash
-for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
+for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricLoader:forgified-fabric-loader ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
   git clone -b neoforge/26.3 "https://github.com/BlueFunny19/${project%:*}.git" "${project#*:}"
 done
 repo="$PWD/staging"
 if [[ $OSTYPE == msys* ]]; then repo="$(pwd -W)/staging"; fi
 (cd auto-renaming-tool && JAVA_HOME="$JDK21" JDK8="$JDK8" ./gradlew build publishToMavenLocal -Porg.gradle.java.installations.fromEnv=JDK8 -Dmaven.repo.local="$repo")
 (cd adapter && ./gradlew build :core:publishToMavenLocal -Dmaven.repo.local="$repo")
+(cd forgified-fabric-loader && ./gradlew build publishToMavenLocal -Dmaven.repo.local="$repo")
 (cd forgified-fabric-api && ./gradlew build publishToMavenLocal :runGametestServer -Dmaven.repo.local="$repo" && ./gradlew -p src/test/consumer check -Dmaven.repo.local="$repo")
 (cd launchpad && ./gradlew build publishToMavenLocal -Dmaven.repo.local="$repo")
 cd connector
 ./gradlew build runGameTestServer publishToMavenLocal :transformer:shadowJar -Dmaven.repo.local="$repo"
 ```
 
-Use the `-full.jar` files from `connector/build/libs` and `launchpad/build/libs`, plus the non-sources FFAPI jar from `forgified-fabric-api/build/libs`. Launchpad keeps the `1.11.0+26.3` base version; this fork is not published to a public Maven repository. Use the matching local build from the staging repository above, not same-version artifacts from another build. Development builds include `+dev-g<revision>` in Connector's version. Add `-PconnectorRelease=true` to the last command to omit that suffix.
+Use the `-full.jar` files from `connector/build/libs` and `launchpad/build/libs`, plus the non-sources FFAPI jar from `forgified-fabric-api/build/libs`. Development builds include `+dev-g<revision>` in Connector's version. Add `-PconnectorRelease=true` to the last command to omit that suffix.
 
 ## Transformer plugins
 

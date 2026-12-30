@@ -10,6 +10,7 @@ repositories {
         filter {
             includeModule("org.sinytra.connector", "transformer")
             includeModule("org.sinytra", "AutoRenamingTool")
+            includeModule("org.sinytra", "forgified-fabric-loader")
             includeModule("org.sinytra.adapter", "core")
         }
     }

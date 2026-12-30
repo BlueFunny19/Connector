@@ -42,6 +42,7 @@ allprojects {
             forRepository { mavenLocal() }
             filter {
                 includeModule("org.sinytra", "AutoRenamingTool")
+                includeModule("org.sinytra", "forgified-fabric-loader")
                 includeModule("org.sinytra.adapter", "core")
                 includeModule("org.sinytra.launchpad", "launchpad")
                 includeGroupAndSubgroups("org.sinytra.forgified-fabric-api")
