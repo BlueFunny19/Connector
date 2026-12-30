@@ -10,7 +10,7 @@
 ## 安装
 
 1. 安装 Java 25 和 Minecraft 26.3 对应的 [NeoForge](https://neoforged.net/)，**最低为 26.3.0.119，仅限 26.3 系列**。
-2. 从同一次成功的 [26.3 构建](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3)下载 **Nightly mod jar**、**Launchpad** 和 **Forgified Fabric API**，解压后将以下三个文件放进 `mods`：
+2. 从同一次成功的 [26.3 构建](https://github.com/XiaoNetwork-Astral/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3)下载 **Nightly mod jar**、**Launchpad** 和 **Forgified Fabric API**，解压后将以下三个文件放进 `mods`：
    - `connector-3.2.0-beta.2+26.3…-full.jar`
    - `launchpad-1.11.1+26.3-full.jar`
    - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.2.jar`
@@ -26,7 +26,7 @@
 
 ```bash
 for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricLoader:forgified-fabric-loader ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
-  git clone -b neoforge/26.3 "https://github.com/BlueFunny19/${project%:*}.git" "${project#*:}"
+  git clone -b neoforge/26.3 "https://github.com/XiaoNetwork-Astral/${project%:*}.git" "${project#*:}"
 done
 repo="$PWD/staging"
 if [[ $OSTYPE == msys* ]]; then repo="$(pwd -W)/staging"; fi
@@ -70,6 +70,6 @@ java -jar "$PROBE_JAR" --game-version 26.3 \
 
 ## 归属与许可
 
-基于 Su5eD 和贡献者开发的 [Sinytra/Connector](https://github.com/Sinytra/Connector)。本分支沿用了 [Pandaismyname1 和 zoom-packers 的 26.3 社区移植成果](https://github.com/Sinytra/Connector/discussions/2329)，包括 [Launchpad](https://github.com/BlueFunny19/Launchpad/tree/neoforge/26.3) 与 [Forgified Fabric API](https://github.com/BlueFunny19/ForgifiedFabricAPI/tree/neoforge/26.3)。由 [BlueFunny](https://github.com/BlueFunny19) 和 [OpenAI Codex](https://openai.com/codex/) 维护。
+基于 Su5eD 和贡献者开发的 [Sinytra/Connector](https://github.com/Sinytra/Connector)。本分支沿用了 [Pandaismyname1 和 zoom-packers 的 26.3 社区移植成果](https://github.com/Sinytra/Connector/discussions/2329)，包括 [Launchpad](https://github.com/XiaoNetwork-Astral/Launchpad/tree/neoforge/26.3) 与 [Forgified Fabric API](https://github.com/XiaoNetwork-Astral/ForgifiedFabricAPI/tree/neoforge/26.3)。由 [BlueFunny](https://github.com/BlueFunny19) 和 [OpenAI Codex](https://openai.com/codex/) 维护。
 
 Connector 使用 [MIT 许可](LICENSE)。随附组件的许可证见 JAR 内的 `META-INF/licenses`，包括 AutoRenamingTool（LGPL-2.1-only）和 Adapter（MIT）。

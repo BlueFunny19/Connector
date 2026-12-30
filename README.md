@@ -10,7 +10,7 @@ This unofficial branch runs compatible Fabric mods on **NeoForge for Minecraft 2
 ## Installation
 
 1. Use Java 25 and [NeoForge](https://neoforged.net/) **26.3.0.119 or later in the 26.3 series** for Minecraft 26.3.
-2. From one successful [26.3 build](https://github.com/BlueFunny19/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3), download **Nightly mod jar**, **Launchpad** and **Forgified Fabric API**. Extract these three files into `mods`:
+2. From one successful [26.3 build](https://github.com/XiaoNetwork-Astral/Connector/actions/workflows/build.yml?query=branch%3Aneoforge%2F26.3), download **Nightly mod jar**, **Launchpad** and **Forgified Fabric API**. Extract these three files into `mods`:
    - `connector-3.2.0-beta.2+26.3…-full.jar`
    - `launchpad-1.11.1+26.3-full.jar`
    - `forgified-fabric-api-0.163.0+26.3+5.0.0-bf.2.jar`
@@ -26,7 +26,7 @@ Use full Git clones, Bash, JDK 25 and the Gradle wrappers. On Windows, run the s
 
 ```bash
 for project in Adapter:adapter AutoRenamingTool:auto-renaming-tool ForgifiedFabricLoader:forgified-fabric-loader ForgifiedFabricAPI:forgified-fabric-api Launchpad:launchpad Connector:connector; do
-  git clone -b neoforge/26.3 "https://github.com/BlueFunny19/${project%:*}.git" "${project#*:}"
+  git clone -b neoforge/26.3 "https://github.com/XiaoNetwork-Astral/${project%:*}.git" "${project#*:}"
 done
 repo="$PWD/staging"
 if [[ $OSTYPE == msys* ]]; then repo="$(pwd -W)/staging"; fi
@@ -70,6 +70,6 @@ A corrupt `--clean` JAR is a setup error: Probe exits nonzero and writes `"succe
 
 ## Credits and license
 
-Based on [Sinytra/Connector](https://github.com/Sinytra/Connector) by Su5eD and contributors. This branch uses the [26.3 community work by Pandaismyname1 and zoom-packers](https://github.com/Sinytra/Connector/discussions/2329), including the ports of [Launchpad](https://github.com/BlueFunny19/Launchpad/tree/neoforge/26.3) and [Forgified Fabric API](https://github.com/BlueFunny19/ForgifiedFabricAPI/tree/neoforge/26.3). Maintained by [BlueFunny](https://github.com/BlueFunny19) and [OpenAI Codex](https://openai.com/codex/).
+Based on [Sinytra/Connector](https://github.com/Sinytra/Connector) by Su5eD and contributors. This branch uses the [26.3 community work by Pandaismyname1 and zoom-packers](https://github.com/Sinytra/Connector/discussions/2329), including the ports of [Launchpad](https://github.com/XiaoNetwork-Astral/Launchpad/tree/neoforge/26.3) and [Forgified Fabric API](https://github.com/XiaoNetwork-Astral/ForgifiedFabricAPI/tree/neoforge/26.3). Maintained by [BlueFunny](https://github.com/BlueFunny19) and [OpenAI Codex](https://openai.com/codex/).
 
 Connector is [MIT licensed](LICENSE). See `META-INF/licenses` in the JAR for bundled licenses, including AutoRenamingTool (LGPL-2.1-only) and Adapter (MIT).

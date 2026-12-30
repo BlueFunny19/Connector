@@ -10,7 +10,7 @@ iconFile="logo.png"
 bannerFile="logo.png"
 authors="Su5eD and contributors"
 credits="NeoForge 26.3: zoom-packers, BlueFunny and OpenAI Codex"
-displayURL="https://github.com/BlueFunny19/Connector"
+displayURL="https://github.com/XiaoNetwork-Astral/Connector"
 description='''
 Connector is a translation/compatibility layer that allows running Fabric mods on NeoForge.
 Its goal is to bring the two platforms closer together, saving developers time and effort maintaining their mods for
