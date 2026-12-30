@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: BlueFunny19/Launchpad
-          ref: e936883ce4a9beebd2533265ffb78187fd16dad4
+          ref: 2b5098bd4d6260a03827758b0fd4c1ac886cb62a
           path: launchpad
           fetch-depth: 0
           persist-credentials: false
